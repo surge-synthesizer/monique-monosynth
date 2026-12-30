@@ -1,0 +1,174 @@
+/*
+** Monique is Free and Open Source Software
+**
+** Monique is made available under the Gnu General Public License, v3.0
+** https://www.gnu.org/licenses/gpl-3.0.en.html; The authors of the code
+** reserve the right to re-license their contributions under the MIT license in the
+** future at the discretion of the project maintainers.
+**
+** Copyright 2016-2022 by various individuals as described by the git transaction log
+**
+** All source at: https://github.com/surge-synthesizer/monique-monosynth.git
+**
+** Monique was a commercial product from 2016-2021, with copyright and ownership
+** in that period held by Thomas Arndt at Monoplugs. Thomas made Monique
+** open source in December 2021.
+*/
+
+#include <catch2/catch2.hpp>
+
+#include <cmath>
+#include <iterator>
+#include <memory>
+#include <set>
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include "host_parameters_1_3.h"
+
+juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter();
+
+namespace
+{
+constexpr double sample_rate = 48000;
+constexpr int block_size = 512;
+
+// monique stays silent as a plugin when the host has no playhead
+struct StoppedPlayHead : juce::AudioPlayHead
+{
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setBpm(120.0);
+        info.setTimeSignature(TimeSignature{4, 4});
+        info.setTimeInSamples(0);
+        info.setPpqPosition(0.0);
+        return info;
+    }
+};
+
+std::unique_ptr<juce::AudioProcessor> make_plugin()
+{
+    static StoppedPlayHead play_head;
+    std::unique_ptr<juce::AudioProcessor> plugin(createPluginFilter());
+    plugin->setPlayHead(&play_head);
+    plugin->setPlayConfigDetails(0, 2, sample_rate, block_size);
+    plugin->prepareToPlay(sample_rate, block_size);
+    return plugin;
+}
+
+float render_note(juce::AudioProcessor &plugin, int blocks)
+{
+    juce::AudioBuffer<float> buffer(2, block_size);
+    float peak = 0;
+    for (int i = 0; i < blocks; ++i)
+    {
+        juce::MidiBuffer midi;
+        if (i == 0)
+        {
+            midi.addEvent(juce::MidiMessage::noteOn(1, 48, 0.8f), 0);
+        }
+        plugin.processBlock(buffer, midi);
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            for (int s = 0; s < block_size; ++s)
+            {
+                const float value = buffer.getSample(channel, s);
+                if (!std::isfinite(value))
+                {
+                    return value;
+                }
+                peak = std::max(peak, std::abs(value));
+            }
+        }
+    }
+    return peak;
+}
+} // namespace
+
+TEST_CASE("Host parameters keep their ids and order", "[parameters]")
+{
+    auto plugin = make_plugin();
+    const auto &params = plugin->getParameters();
+    REQUIRE(params.size() == (int)std::size(expected_host_parameters));
+
+    int last_version_hint = 0;
+    for (int i = 0; i < params.size(); ++i)
+    {
+        const auto &expected = expected_host_parameters[i];
+        INFO("parameter " << i << " " << expected.id);
+        auto *param = dynamic_cast<juce::HostedAudioProcessorParameter *>(params[i]);
+        REQUIRE(param != nullptr);
+        REQUIRE(param->getParameterID() == expected.id);
+        REQUIRE(param->getName(1000) == expected.name);
+        // logic lists parameters by hint
+        REQUIRE(param->getVersionHint() > last_version_hint);
+        last_version_hint = param->getVersionHint();
+    }
+}
+
+TEST_CASE("Host parameter ids never clash", "[parameters]")
+{
+    auto plugin = make_plugin();
+    std::set<juce::uint32> ids;
+    for (auto *param : plugin->getParameters())
+    {
+        const auto id =
+            dynamic_cast<juce::HostedAudioProcessorParameter *>(param)->getParameterID();
+        const auto vst3_id = juce::VST3ClientExtensions::convertJuceParameterId(id);
+        INFO(id << " is " << vst3_id);
+        REQUIRE(ids.insert(vst3_id).second);
+        // juce keeps this range for the vst3's midi controllers
+        REQUIRE((vst3_id < 0x6d636d00 || vst3_id >= 0x6d640000));
+    }
+}
+
+TEST_CASE("Host parameter text converts both ways", "[parameters]")
+{
+    auto plugin = make_plugin();
+    for (auto *param : plugin->getParameters())
+    {
+        for (const float value : {0.f, 0.25f, 0.5f, 1.f})
+        {
+            const auto text = param->getText(value, 100);
+            INFO(param->getName(1000) << " at " << value << " is " << text);
+            REQUIRE(param->getText(param->getValueForText(text), 100) == text);
+        }
+    }
+}
+
+TEST_CASE("Factory programs make sound", "[engine]")
+{
+    auto plugin = make_plugin();
+    REQUIRE(plugin->getNumPrograms() > 100);
+
+    for (int program = 0; program < plugin->getNumPrograms(); program += 7)
+    {
+        plugin->setCurrentProgram(program);
+        const float peak = render_note(*plugin, 40);
+        INFO("program " << program << " " << plugin->getProgramName(program));
+        REQUIRE(std::isfinite(peak));
+        REQUIRE(peak > 1e-4f);
+        REQUIRE(peak < 4.f);
+    }
+}
+
+TEST_CASE("Saved state restores every parameter", "[state]")
+{
+    auto source = make_plugin();
+    source->setCurrentProgram(20);
+    render_note(*source, 4);
+
+    juce::MemoryBlock state;
+    source->getStateInformation(state);
+
+    auto restored = make_plugin();
+    restored->setStateInformation(state.getData(), (int)state.getSize());
+
+    for (int i = 0; i < source->getParameters().size(); ++i)
+    {
+        INFO(expected_host_parameters[i].name);
+        REQUIRE(restored->getParameters()[i]->getValue() ==
+                Approx(source->getParameters()[i]->getValue()).margin(1e-4));
+    }
+}

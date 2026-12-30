@@ -6083,7 +6083,7 @@ void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float veloci
                 {
                     virtual bool compare(int left_, int right_) const noexcept = 0;
                     virtual int get_compare_default() const noexcept = 0;
-                    virtual ~compary(){};
+                    virtual ~compary() {};
                 };
                 struct low_last_compary : public compary
                 {
@@ -7148,7 +7148,7 @@ inline void SmoothedParameter::process_modulation(const bool is_modulated_,
     const float *const modulation = modulation_power.getReadPointer();
     if (is_modulated_)
     {
-        float current_modulation_power;
+        float current_modulation_power = 0;
         for (int sid = 0; sid != num_samples_; ++sid)
         {
             current_modulation_power = modulation[sid] * modulation_power_smoother.glide_tick(

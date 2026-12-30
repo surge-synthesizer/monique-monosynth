@@ -16,8 +16,11 @@ and cloned and so on
 cd monique-monosynth
 git submodule update --init --recursive
 cmake -Bignore/build -DCMAKE_BUILD_TYPE=Debug
-cmake --build ignore/build
+cmake --build ignore/build --target monique-staged
 ```
+
+This puts the plugins and the standalone in `ignore/build/monique_products`. The `monique-installer`
+target builds an installer for your platform.
 
 
 # An important note about licensing
@@ -28,10 +31,11 @@ to work on open source music software.
 At the initial open-sourcing, the copyright to the Monique source was held by Thomas. When open sourcing,
 we had several projects - including a potential iOS port - which meant we had to think hard about licensing.
 
-As such, we have decided that Monique should be dual licened GPL3 and MIT. In some contexts, such as the
-binaries which you will one day be able to download here for linux, mac, and windows, we are using the GPL3 
-version of JUCE, but we may want to also release in situations where open source is still possible, but GPL3 
-is not, and then want to use the MIT license.
+As such, we have decided that Monique's source should be dual licensed GPL3 and MIT. That is unchanged.
+
+The binaries we distribute for linux, mac and windows are licensed under the AGPL3, because they include
+JUCE 8, which we use under the AGPL3. If you want to use Monique's source under GPL3 or MIT without the AGPL3
+applying to your binary, you need to make your own arrangements for JUCE.
 
 As a result, we are asking individual contributors who want to contribute to Monique Mono-Synth to sign a CLA.
 We have used the Canonical/Harmony 1.0 CLA http://selector.harmonyagreements.org with the following choices:
@@ -44,3 +48,18 @@ You can read the entire document [here](MoniqueMonosynth_CLA.pdf).
 To agree to this document,
 please add your name to the `AUTHORS` list in a git transaction where you indicate in the git log message
 that you consent to the CLA. You only need to do this once, and you can do it in your first commit to the repo.
+
+# Moving to 1.3 from an older Monique
+
+Projects saved with an older Monique open with the right sound, but their automation of Monique's parameters is lost and
+has to be drawn again. Version 1.3 gives every parameter a new id, because in the older VST3 90 of them shared an id with
+a MIDI controller and ignored automation.
+
+If you need an old project as it was, use the [last nightly before the change](https://github.com/surge-synthesizer/monique-monosynth/releases/tag/Juce7_Nightly).
+You can only have one of the two installed at a time.
+
+# Known issues
+
+If the macOS standalone starts but is silent, and you ran a version of Monique from before April 2024, it may have
+saved your microphone as an input device. Quit Monique, delete `~/Library/Application Support/Monique.settings` and start
+it again. You will have to choose your audio output again.

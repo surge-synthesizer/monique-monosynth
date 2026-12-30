@@ -18,14 +18,6 @@
 #ifndef APP_H_INCLUDED
 #define APP_H_INCLUDED
 
-#define JUCE_DONT_DECLARE_PROJECTINFO 1
-namespace ProjectInfo
-{
-const char *const projectName = "Monique";
-const char *const versionString = "1.1";
-const int versionNumber = 0x10100;
-} // namespace ProjectInfo
-
 /* USER RETURN NOTES FOR SLIDERS
    SET_USER_RETURN_VALUE
 */

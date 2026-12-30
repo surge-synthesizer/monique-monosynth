@@ -1,287 +1,242 @@
-# CMake file for the Juce 6 port of Monique (underway)
-
 cmake_minimum_required(VERSION 3.15)
-set(CMAKE_OSX_DEPLOYMENT_TARGET 10.12 CACHE STRING "Build for 10.12")
+
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set(CMAKE_OSX_DEPLOYMENT_TARGET 10.15 CACHE STRING "Build for 10.15")
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+if(BUILD_SHARED_LIBS)
+    message(WARNING "Overriding BUILD_SHARED_LIBS=ON: Monique always links its libraries statically")
+    set(BUILD_SHARED_LIBS OFF)
+endif()
+
+string(TIMESTAMP DAY_OF_YEAR "%j")
+string(TIMESTAMP YEAR "%Y")
+math(EXPR PART3 "(${YEAR}-2025)*366 + ${DAY_OF_YEAR}")
+
+project(MoniqueMonosynth VERSION 1.3.0.${PART3} LANGUAGES C CXX)
+
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-project(MoniqueMonosynth VERSION 1.2.0 LANGUAGES C CXX ASM)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 
-# cmake options
-option(MONIQUE_COPY_PLUGIN_AFTER_BUILD "Copy JUCE Plugins after built" OFF)
-option(MONIQUE_RELIABLE_VERSION_INFO "Update version info on every build (off: generate only at configuration time)" ON)
+message(STATUS "Monique CMake Build: Version=${PROJECT_VERSION} BuildType=${CMAKE_BUILD_TYPE}")
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Set ourselves up for fpic C++17 all platforms
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
-# Calculate bitness
-math(EXPR BITS "8*${CMAKE_SIZEOF_VOID_P}")
-message(STATUS "Monique building ${BITS}-bit configuration")
+if (CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang"
+        AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 21)
+    message(STATUS "Silencing #warning on AppleClang ${CMAKE_CXX_COMPILER_VERSION}")
+    string(APPEND CMAKE_CXX_FLAGS " -Wno-#warnings")
+    string(APPEND CMAKE_OBJCXX_FLAGS " -Wno-#warnings")
+endif ()
 
-set(MONIQUE_JUCE_PATH "${CMAKE_SOURCE_DIR}/libs/JUCE" CACHE STRING "Path to JUCE library source tree")
-add_subdirectory(${MONIQUE_JUCE_PATH} ${CMAKE_BINARY_DIR}/JUCE EXCLUDE_FROM_ALL)
-add_subdirectory(libs/clap-juce-extensions EXCLUDE_FROM_ALL)
-add_subdirectory(libs/oddsound-mts)
+# gcc can use mm0 as scratch without emms, leaving x87 broken for the next plugin
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    message(STATUS "Disabling MMX on x86-64 gcc")
+    add_compile_options(-mno-mmx)
+endif()
 
-set(MONIQUE_JUCE_FORMATS CLAP VST3 Standalone)
+option(ENABLE_ASAN "Enable Address Sanitizer" OFF)
+option(ENABLE_TSAN "Enable Thread Sanitizer" OFF)
+option(COPY_PLUGIN_AFTER_BUILD "Copy plugin after build is complete" OFF)
+option(MONIQUE_BUILD_TESTS "Build Monique test suite" OFF)
 
+include(libs/sst/sst-plugininfra/cmake/git-version-functions.cmake)
+version_from_versionfile_or_git()
+message(STATUS "DISPLAY_VERSION=${GIT_IMPLIED_DISPLAY_VERSION}; COMMIT_HASH=${GIT_COMMIT_HASH}; BRANCH=${GIT_BRANCH}")
+
+add_subdirectory(libs)
+version_from_versionfile_or_git()
+
+if(ENABLE_ASAN AND ENABLE_TSAN)
+    message(FATAL_ERROR "Cannot enable both AddressSanitizer and ThreadSanitizer at the same time")
+endif()
+
+if(ENABLE_ASAN)
+    message(STATUS "Building with AddressSanitizer enabled")
+
+    if(MSVC)
+        add_compile_options(/fsanitize=address)
+        message(STATUS "Note: For MSVC, you may need to set _NO_DEBUG_HEAP=1 environment variable")
+    else()
+        add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address)
+    endif()
+endif()
+
+if(ENABLE_TSAN)
+    if(WIN32)
+        message(WARNING "ThreadSanitizer is not supported on Windows. Disabling TSAN.")
+        set(ENABLE_TSAN OFF)
+    else()
+        message(STATUS "Building with ThreadSanitizer enabled")
+        add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=thread)
+
+        if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+            message(STATUS "Setting optimization level for ThreadSanitizer")
+            add_compile_options(-O1)
+        endif()
+    endif()
+endif()
+
+set(ENABLE_ASIO OFF)
+set(SSTPI_ASIOSDK "${CMAKE_SOURCE_DIR}/libs/sst/sst-plugininfra/libs/asiosdk")
+
+if(EXISTS "${CMAKE_SOURCE_DIR}/libs/sst/sst-plugininfra/libs/asiosdk")
+    if(WIN32)
+        message(STATUS "ASIO SDK located in sst-plugininfra. Enabling!")
+        add_compile_definitions(JUCE_ASIO=1)
+        set(ENABLE_ASIO ON)
+    else()
+        message(STATUS "ASIO is only available on Windows!")
+        add_compile_definitions(JUCE_ASIO=0)
+    endif()
+else()
+    message(STATUS "ASIO SDK not found! Disabling ASIO support.")
+endif()
+
+add_compile_definitions(JUCE_WEB_BROWSER=0)
+add_compile_definitions(JUCE_USE_CURL=0)
+
+list(APPEND MONIQUE_JUCE_FORMATS VST3 Standalone)
 if(APPLE)
-  list(APPEND MONIQUE_JUCE_FORMATS AU)
+    list(APPEND MONIQUE_JUCE_FORMATS AU)
 endif()
 
-if(DEFINED ENV{VST2SDK_DIR})
-  file(TO_CMAKE_PATH "$ENV{VST2SDK_DIR}" JUCE_VST2_DIR)
-  juce_set_vst2_sdk_path(${JUCE_VST2_DIR})
-  list(APPEND MONIQUE_JUCE_FORMATS VST)
-  message(STATUS "VST2 SDK found at $ENV{VST2SDK_DIR}")
-  # VST2 headers are invalid UTF-8
-  add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/wd4828>)
-endif()
-
-if(BUILD_LV2)
-  message(STATUS "Activating LV2 for testing purpose")
-  list(APPEND MONIQUE_JUCE_FORMATS LV2)
-endif()
-
-message(STATUS "Building Monique in formats: ${MONIQUE_JUCE_FORMATS}" )
-
+# hosts find saved sessions by the codes, ids and names here
 juce_add_plugin(MoniqueMonosynth
-  VERSION "1.2"
-  BUNDLE_ID "org.surge-synth-team.monique"
-  COMPANY_NAME "Surge Synth Team"
-  PLUGIN_MANUFACTURER_CODE "VmbA"
-  COMPANY_COPYRIGHT "Copyright Thomas Arndt and Authors in Github, 2018-2021"
-  COMPANY_WEBSITE "https://surge-synth-team.org"
+    COMPANY_NAME "Surge Synth Team"
+    COMPANY_WEBSITE "https://surge-synth-team.org"
+    BUNDLE_ID "org.surge-synth-team.monique"
+    PLUGIN_MANUFACTURER_CODE "VmbA"
+    PLUGIN_CODE "moni"
+    AU_EXPORT_PREFIX "moniAU"
+    PLUGIN_NAME "Monique"
+    DESCRIPTION "Monophonic Unique Synthesizer"
+    FORMATS ${MONIQUE_JUCE_FORMATS}
+    ICON_BIG "${CMAKE_SOURCE_DIR}/resources/icon/monique_512x512.png"
+    PRODUCT_NAME "MoniqueMonosynth"
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    COPY_PLUGIN_AFTER_BUILD ${COPY_PLUGIN_AFTER_BUILD}
+    VST3_AUTO_MANIFEST FALSE
+)
 
-  ICON_BIG "${CMAKE_SOURCE_DIR}/resources/icon/monique_512x512.png"
+set(MONIQUE_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/core/monique_core_Datastructures.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/monique_core_Parameters.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/monique_core_Processor.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/monique_core_Synth.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/mono_AudioDeviceManager.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_AmpPainter.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_Credits.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_DragPad.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_ENVPopup.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_GlobalSettings.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_Info.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_LookAndFeel.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_MFOPopup.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_MIDIIO.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_MainWindow.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_MidiLearnPopup.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_ModulationSlider.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_Morph.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_OptionPopup.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_Overlay.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_Playback.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_Refresher.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/monique_ui_SegmentedMeter.cpp
+)
 
-  FORMATS ${MONIQUE_JUCE_FORMATS}
+target_sources(MoniqueMonosynth PRIVATE ${MONIQUE_SOURCES})
 
-  IS_SYNTH TRUE
-  NEEDS_MIDI_INPUT TRUE
-  NEEDS_MIDI_OUTPUT FALSE
-  IS_MIDI_EFFECT FALSE
+target_include_directories(MoniqueMonosynth PRIVATE
+    src
+    $<$<BOOL:${ENABLE_ASIO}>:${SSTPI_ASIOSDK}/common>
+)
 
-  PLUGIN_NAME "Monique"
-  DESCRIPTION "Monophonic Unique Synthesizer"
+add_library(monique-deps INTERFACE)
 
-  PLUGIN_CODE "moni"
-  AAX_IDENTIFIER "com.monoplugs.monique-synthesizer"
-  AU_EXPORT_PREFIX "moniAU"
-  LV2URI https://surge-synthesizer.github.io/lv2/MoniqueMonosynth
-
-  COPY_PLUGIN_AFTER_BUILD ${MONIQUE_COPY_PLUGIN_AFTER_BUILD}
-  )
-
-
-clap_juce_extensions_plugin(TARGET MoniqueMonosynth
-  CLAP_ID "org.surge-synth-team.monique-monosynth"
-  CLAP_FEATURES instrument synthesizer "mono synth" basses leads
-  )
-
-
-target_compile_definitions(${PROJECT_NAME} PUBLIC
-  DROWAUDIO_USE_CURL=0
-  JUCE_ALSA=1
-  JUCE_JACK=1
-
-  JUCE_DIRECTSOUND=1
-  JUCE_WASAPI=1
-
-  JUCE_USE_CURL=0
-  JUCE_WEB_BROWSER=0
-  JUCE_VST3_CAN_REPLACE_VST2=0
-
-  JUCE_USE_FLAC=0
-  JUCE_USE_LAME_AUDIO_FORMAT=0
-  JUCE_USE_MP3AUDIOFORMAT=0
-  JUCE_USE_OGGVORBIS=0
-  JUCE_USE_WINDOWS_MEDIA_FORMAT=0
-  JUCE_QUICKTIME=0
-
-  # Note if you are building the code under MIT you need a license to use JUCE to set this to 0
-  JUCE_DISPLAY_SPLASH_SCREEN=0
-  JUCE_REPORT_APP_USAGE=0
-
-  # Enables old code paths with MIDI IO handling
-  IS_STANDALONE_WITH_OWN_AUDIO_MANAGER_AND_MIDI_HANDLING=0
-  )
-
-if(DEFINED ENV{ASIOSDK_DIR} OR BUILD_USING_MY_ASIO_LICENSE)
-  if(BUILD_USING_MY_ASIO_LICENSE)
-    message(STATUS "** BUILD USING OWN ASIO LICENSE **")
-    message(STATUS "The resulting Monique standalone executable is not licensed for distribution!")
-    message(STATUS "Fetching ASIO SDK...")
-
-    set(ASIOSDK_DIR ${CMAKE_BINARY_DIR}/asio/asiosdk)
-    add_custom_target(monique-get-local-asio)
-    add_custom_command(
-      TARGET monique-get-local-asio
-      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/asio
-      COMMAND ${CMAKE_COMMAND} -D ASIO_SDK_DESTINATION=${CMAKE_BINARY_DIR}/asio -P cmake/get-asio.cmake
-      )
-    add_dependencies(${PROJECT_NAME} monique-get-local-asio)
-  else()
-    file(TO_CMAKE_PATH "$ENV{ASIOSDK_DIR}" ASIOSDK_DIR)
-    message(STATUS "ASIO SDK found at ${ASIOSDK_DIR}")
-    message(STATUS "The resulting Monique standalone executable is not licensed for distribution!")
-  endif()
-
-  target_compile_definitions(${PROJECT_NAME} PUBLIC JUCE_ASIO=1)
-  target_include_directories(${PROJECT_NAME} PUBLIC ${ASIOSDK_DIR}/common)
-  set(JUCE_ASIO_SUPPORT TRUE)
-endif()
-
-target_sources(${PROJECT_NAME}
-  PRIVATE
-    src/core/monique_core_Datastructures.cpp
-    src/core/monique_core_Parameters.cpp
-    src/core/monique_core_Processor.cpp
-    src/core/monique_core_Synth.cpp
-    src/ui/monique_ui_AmpPainter.cpp
-    src/ui/monique_ui_Credits.cpp
-    src/ui/monique_ui_DragPad.cpp
-    src/ui/monique_ui_ENVPopup.cpp
-    src/ui/monique_ui_GlobalSettings.cpp
-    src/ui/monique_ui_Info.cpp
-    src/ui/monique_ui_LookAndFeel.cpp
-    src/ui/monique_ui_MFOPopup.cpp
-    src/ui/monique_ui_MIDIIO.cpp
-    src/ui/monique_ui_MainWindow.cpp
-    src/ui/monique_ui_MidiLearnPopup.cpp
-    src/ui/monique_ui_ModulationSlider.cpp
-    src/ui/monique_ui_Morph.cpp
-    src/ui/monique_ui_OptionPopup.cpp
-    src/ui/monique_ui_Overlay.cpp
-    src/ui/monique_ui_Playback.cpp
-    src/ui/monique_ui_Refresher.cpp
-    src/ui/monique_ui_SegmentedMeter.cpp
-    src/core/mono_AudioDeviceManager.cpp
-    )
-
-juce_add_binary_data(MoniqueMonosynth_BinaryData
-  SOURCES
-    resources/files/A.zip
-    resources/files/DARK.mcol
-    "resources/files/FACTORTY DEFAULT.mlprog"
-    resources/files/Themes.zip
-    resources/fonts/SourceCodePro-Medium.otf
-    resources/fonts/lato/Lato-Semibold.ttf
-    resources/icon/monique_512x512.png
-    resources/icon/monique_desktop_icon_1024x1024.png
-    )
-
-target_link_libraries(${PROJECT_NAME}
-  PRIVATE
-    MoniqueMonosynth_BinaryData
+target_link_libraries(monique-deps INTERFACE
+    juce::juce_audio_basics
+    juce::juce_audio_devices
     juce::juce_audio_formats
-    juce::juce_audio_plugin_client
     juce::juce_audio_processors
     juce::juce_audio_utils
     juce::juce_core
     juce::juce_graphics
     juce::juce_gui_basics
     juce::juce_gui_extra
-  PUBLIC
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_lto_flags
+    BinaryData
 
-    monique::oddsound-mts
-    )
+    mts-client
 
+    version_information
+)
 
-if(APPLE)
-  # these all need fixing obviously. The strategy I've used on mac here is
-  # 1: Turn off the juce suggested warning flags
-  # 2: Turn on werror (mac only)
-  # 3: Turn off every no-blah which stops me building (and apply these on linux too)
-  #
-  # Then one by one we should document each of these and decide if we want to
-  # keep them or fix them. Most probably fix.
-  message(STATUS "Turning off a collection of legitimate compiler warnings" )
-  target_compile_options(${PROJECT_NAME} PUBLIC
-    -Werror
-    -Wlogical-op-parentheses
+target_link_libraries(MoniqueMonosynth PRIVATE monique-deps)
+
+target_compile_definitions(MoniqueMonosynth PRIVATE
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    IS_STANDALONE_WITH_OWN_AUDIO_MANAGER_AND_MIDI_HANDLING=0
+    $<$<PLATFORM_ID:Linux>:JUCE_JACK=1>
+)
+
+# warnings the old code still trips, see issue 16
+set(MONIQUE_LEGACY_WARNINGS
     -Wno-deprecated-declarations
-    )
-elseif(UNIX)
-  message(STATUS "Turning off a legitimate compiler warning" )
-  target_compile_options(${PROJECT_NAME} PUBLIC
-    -Werror
-    -Wno-deprecated-declarations
-    # -ftime-trace
+    -Wno-deprecated-enum-float-conversion
+    -Wno-delete-non-virtual-dtor
+    -Wno-reorder
+    -Wno-unused-but-set-variable
+    -Wno-unused-variable
+)
+
+if(MSVC)
+    target_compile_options(MoniqueMonosynth PRIVATE /W2)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_compile_options(MoniqueMonosynth PRIVATE
+        -Wall
+        -Werror
+        -Wno-language-extension-token
+        -Wno-macro-redefined
+        -Wno-unused-function
+        -Wno-unused-lambda-capture -Wno-unused-private-field
+        ${MONIQUE_LEGACY_WARNINGS}
     )
 else()
-  # FIXME - I should be more careful about assuming windows == MSVC
-  message(STATUS "Turning off a collection of legitimate compiler warnings" )
-  target_compile_options(${PROJECT_NAME} PUBLIC
-    /WX # Warnings are errors
-    /W3 # and we show lots of them
-
-    # This one needs fixing for sure
-    /wd4996 # deprecation
-
-    # these ones are probably ok in our context
-    /wd4244 # double to float
-    /wd4305 # float to double
-
-    /permissive-  # allow the full spec
+    target_compile_options(MoniqueMonosynth PRIVATE
+            -Wall -Werror -Wno-unused-function
+            "$<$<COMPILE_LANGUAGE:CXX>:${MONIQUE_LEGACY_WARNINGS}>"
+            $<$<COMPILE_LANGUAGE:C,OBJC>:-Wno-maybe-uninitialized> # for juce
     )
+    if(${CMAKE_CXX_COMPILER_VERSION} LESS 13)
+        target_compile_options(MoniqueMonosynth PRIVATE
+               -Wno-use-after-free # gcc12.2 just gets this wrong
+               -Wno-restrict # gcc12 false positive inside std::string at -O3
+        )
+    endif()
+    if(${CMAKE_CXX_COMPILER_VERSION} GREATER 13)
+        target_compile_options(MoniqueMonosynth PRIVATE
+                -Wno-maybe-uninitialized # gcc14 complains about juce_Var semi-correctly
+        )
+    endif()
 endif()
 
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-  if(ASAN_ON)
-    message(STATUS "Build with asan enabled")
-    target_compile_options(${PROJECT_NAME} PUBLIC
-      -fsanitize=address
-      -fsanitize=undefined
-      -fno-omit-frame-pointer
-      )
-    target_link_options(${PROJECT_NAME} PUBLIC
-      -fsanitize=address
-      -fsanitize=undefined
-      )
-  endif()
+clap_juce_extensions_plugin(TARGET MoniqueMonosynth
+    CLAP_ID "org.surge-synth-team.monique-monosynth"
+    CLAP_FEATURES instrument synthesizer "mono synth" basses leads)
+
+add_subdirectory(assets)
+
+include(basic_installer)
+
+if(MONIQUE_BUILD_TESTS)
+    add_subdirectory(src/tests)
 endif()
-
-# version generation
-if(MONIQUE_RELIABLE_VERSION_INFO)
-  add_custom_target(version-info BYPRODUCTS ${CMAKE_BINARY_DIR}/geninclude/version.cpp
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    COMMAND ${CMAKE_COMMAND} -D CMAKE_PROJECT_VERSION_MAJOR=${CMAKE_PROJECT_VERSION_MAJOR}
-    -D CMAKE_PROJECT_VERSION_MINOR=${CMAKE_PROJECT_VERSION_MINOR}
-    -D MONIQUESRC=${CMAKE_SOURCE_DIR} -D MONIQUEBLD=${CMAKE_BINARY_DIR}
-    -D AZURE_PIPELINE=${AZURE_PIPELINE}
-    -D WIN32=${WIN32}
-    -D CMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}
-    -D CMAKE_CXX_COMPILER_ID=${CMAKE_CXX_COMPILER_ID}
-    -D CMAKE_CXX_COMPILER_VERSION=${CMAKE_CXX_COMPILER_VERSION}
-    -P ${CMAKE_SOURCE_DIR}/cmake/versiontools.cmake
-    )
-  add_dependencies(${PROJECT_NAME} version-info)
-else()
-  set(MONIQUESRC ${CMAKE_SOURCE_DIR})
-  set(MONIQUEBLD ${CMAKE_BINARY_DIR})
-  include(${CMAKE_SOURCE_DIR}/cmake/versiontools.cmake)
-endif()
-target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_sources(${PROJECT_NAME} PRIVATE ${CMAKE_BINARY_DIR}/geninclude/version.cpp)
-
-include(${CMAKE_SOURCE_DIR}/cmake/basic_installer.cmake)
-
-# clang-format pipeline check
-add_custom_target(code-quality-pipeline-checks)
-set(CLANG_FORMAT_DIRS src/*)
-set(CLANG_FORMAT_EXTS cpp h)
-foreach(dir ${CLANG_FORMAT_DIRS})
-  foreach(ext ${CLANG_FORMAT_EXTS})
-    list(APPEND CLANG_FORMAT_GLOBS "':(glob)${dir}/**/*.${ext}'")
-  endforeach()
-endforeach()
-add_custom_command(TARGET code-quality-pipeline-checks
-  POST_BUILD
-  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-  COMMAND ${CMAKE_COMMAND} -E echo About to check clang-format using clang-format-12
-  COMMAND git ls-files -- ${CLANG_FORMAT_GLOBS} | xargs clang-format-12 --dry-run --Werror
-  )

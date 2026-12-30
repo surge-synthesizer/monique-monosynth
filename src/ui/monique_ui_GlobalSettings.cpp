@@ -791,7 +791,7 @@ Monique_Ui_GlobalSettings::Monique_Ui_GlobalSettings(Monique_Ui_Refresher *ui_re
         label_cpu_usage->setVisible(false);
 
         label_ui_headline_6->setText(juce::String("MONIQUE ") +
-                                         juce::String(ProjectInfo::versionString),
+                                         juce::String(JucePlugin_VersionString),
                                      juce::dontSendNotification);
     }
 

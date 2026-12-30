@@ -444,7 +444,7 @@ class SmoothManager : public RuntimeListener, juce::DeletedAtShutdown
     }
     COLD ~SmoothManager() noexcept {}
 
-    void sample_rate_or_block_changed() noexcept override{};
+    void sample_rate_or_block_changed() noexcept override {};
 
   public:
     void smooth_and_morph(bool force_by_load_, bool do_really_morph_, const float *morph_amount_,
