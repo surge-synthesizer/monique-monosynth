@@ -22,6 +22,23 @@ cmake --build ignore/build --target monique-staged
 This puts the plugins and the standalone in `ignore/build/monique_products`. The `monique-installer`
 target builds an installer for your platform.
 
+Factory sounds and themes are files, not part of the plugin, so a build you run without installing has none until
+you copy `assets/installer/Surge Synth Team` into `~/Library/Application Support` on macOS, `~/.local/share` on Linux
+or `%LOCALAPPDATA%` on Windows.
+
+# Where Monique keeps its files
+
+Both folders are called `Surge Synth Team/Monique`.
+
+| | Factory sounds, themes and manual | Your sounds, themes and settings |
+|---|---|---|
+| macOS | `/Library/Application Support` | `~/Music`, or `~/Documents` if the folder is already there |
+| Windows | `C:\ProgramData` | `Documents` |
+| Linux | `/usr/share` or `~/.local/share` | `~/Documents`, or `~/.Surge Synth Team` if you have none |
+
+Monique never writes to the factory folder. If you save over a factory sound, your version goes in your own folder and
+is used instead.
+
 
 # An important note about licensing
 
@@ -57,6 +74,10 @@ a MIDI controller and ignored automation.
 
 If you need an old project as it was, use the [last nightly before the change](https://github.com/surge-synthesizer/monique-monosynth/releases/tag/Juce7_Nightly).
 You can only have one of the two installed at a time.
+
+Older versions kept sounds in a `Monoplugs/Monique` folder: in `~/Library/Application Support` on macOS, `%APPDATA%` on
+Windows and `~/.config` on Linux. To keep using sounds you saved there, copy them from its bank folders (`A` to `Z`)
+into the same banks under `Patches` in your new folder.
 
 # Known issues
 

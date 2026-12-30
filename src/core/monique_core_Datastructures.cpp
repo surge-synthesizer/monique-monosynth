@@ -18,6 +18,7 @@
 #include "monique_core_Datastructures.h"
 
 #include "monique_core_Parameters.h"
+#include "monique_core_Paths.h"
 #include "monique_core_Processor.h"
 #include "monique_core_Synth.h"
 #include "ui/monique_ui_MainWindow.h"
@@ -2827,17 +2828,14 @@ bool MoniqueSynthData::try_to_load_programm_to_right_side(int morpher_id_, int b
 //==============================================================================
 //==============================================================================
 //==============================================================================
-static inline juce::File get_theme_folder() noexcept
+static inline juce::String get_theme_path(const juce::String &name_) noexcept
 {
-    juce::File folder = GET_ROOT_FOLDER();
-    folder = juce::File(folder.getFullPathName() + THEMES_FOLDER);
-    folder.createDirectory();
-
-    return folder;
+    return "Themes/" + name_ + ".mcol";
 }
-static inline juce::File get_theme_file(const juce::String &name_) noexcept
+static inline bool write_theme(const juce::String &name_, const juce::XmlElement &xml_) noexcept
 {
-    return juce::File(get_theme_folder().getFullPathName() + juce::String("/") + name_ + ".mcol");
+    const auto file = monique_paths::user_folder().getChildFile(get_theme_path(name_));
+    return file.getParentDirectory().createDirectory() && xml_.writeTo(file, {});
 }
 static inline juce::String &generate_theme_name(juce::String &name_) noexcept
 {
@@ -2846,7 +2844,7 @@ static inline juce::String &generate_theme_name(juce::String &name_) noexcept
     juce::String counter_name("");
     do
     {
-        juce::File program = get_theme_file(name_ + counter_name);
+        juce::File program = monique_paths::find_file(get_theme_path(name_ + counter_name));
         if (program.exists())
         {
             counter_name = juce::String(" - ") + juce::String(counter);
@@ -2865,16 +2863,7 @@ static inline juce::String &generate_theme_name(juce::String &name_) noexcept
 
 const juce::StringArray &MoniqueSynthData::get_themes() noexcept
 {
-    juce::File theme_folder = get_theme_folder();
-    juce::Array<juce::File> theme_files;
-    theme_folder.findChildFiles(theme_files, juce::File::findFiles, false, "*.mcol");
-
-    colour_themes.clearQuick();
-    for (int i = 0; i != theme_files.size(); ++i)
-    {
-        colour_themes.add(theme_files.getReference(i).getFileNameWithoutExtension());
-    }
-    colour_themes.sortNatural();
+    colour_themes = monique_paths::list_names("Themes", ".mcol");
 
     return colour_themes;
 }
@@ -2882,7 +2871,7 @@ const juce::String &MoniqueSynthData::get_current_theme() const noexcept { retur
 bool MoniqueSynthData::load_theme(const juce::String &name_) noexcept
 {
     bool success = false;
-    juce::File file = get_theme_file(name_);
+    juce::File file = monique_paths::find_file(get_theme_path(name_));
     auto xml = juce::XmlDocument(file).getDocumentElement();
     if (xml)
     {
@@ -2921,7 +2910,7 @@ bool MoniqueSynthData::replace_theme(const juce::String &name_) noexcept
     bool success = false;
     juce::XmlElement xml("THEME-1.0");
     ui_look_and_feel->colours.save_to(&xml);
-    success = xml.writeTo(get_theme_file(name_), {});
+    success = write_theme(name_, xml);
 
     return success;
 }
@@ -2945,7 +2934,7 @@ bool MoniqueSynthData::remove_theme(const juce::String &name_) noexcept
     );
     if( success )
     {
-        File theme = get_theme_file( current_theme );
+        File theme = monique_paths::user_folder().getChildFile( get_theme_path( current_theme ) );
         success = theme.moveToTrash();
     }
 */
@@ -2955,11 +2944,10 @@ bool MoniqueSynthData::create_new_theme(const juce::String &name_) noexcept
 {
     juce::String old_name = name_;
     const juce::String new_name = generate_theme_name(old_name);
-    juce::File file = get_theme_file(new_name);
     juce::XmlElement xml("THEME-1.0");
     ui_look_and_feel->colours.save_to(&xml);
 
-    const bool success = xml.writeTo(file, {});
+    const bool success = write_theme(new_name, xml);
     if (success)
     {
         current_theme = new_name;
@@ -3043,26 +3031,20 @@ void MoniqueSynthData::update_banks(juce::StringArray &banks_) noexcept
     banks_.add("Y");
     banks_.add("Z");
 }
-static inline juce::File get_bank_folder(const juce::String &bank_name_) noexcept
+static inline juce::String get_program_path(const juce::String &bank_name_,
+                                            const juce::String &program_name_) noexcept
 {
-    juce::File folder = GET_ROOT_FOLDER();
-    folder = juce::File(folder.getFullPathName() + PROJECT_FOLDER + bank_name_);
-    folder.createDirectory();
-
-    return folder;
+    return "Patches/" + bank_name_ + "/" + program_name_ + ".mlprog";
+}
+static inline juce::File get_user_program_file(const juce::String &bank_name_,
+                                               const juce::String &program_name_) noexcept
+{
+    return monique_paths::user_folder().getChildFile(get_program_path(bank_name_, program_name_));
 }
 void MoniqueSynthData::update_bank_programms(MoniqueSynthData &synth_data, int bank_id_,
                                              juce::StringArray &program_names_) noexcept
 {
-    juce::File bank_folder = get_bank_folder(synth_data.banks[bank_id_]);
-    juce::Array<juce::File> program_files;
-    bank_folder.findChildFiles(program_files, juce::File::findFiles, false, "*.mlprog");
-
-    for (int i = 0; i != program_files.size(); ++i)
-    {
-        program_names_.add(program_files.getReference(i).getFileNameWithoutExtension());
-    }
-    program_names_.sortNatural();
+    program_names_ = monique_paths::list_names("Patches/" + synth_data.banks[bank_id_], ".mlprog");
 }
 
 //==============================================================================
@@ -3151,11 +3133,10 @@ const juce::String &MoniqueSynthData::get_program_name_abs(int id_) const noexce
 }
 
 // ==============================================================================
-static inline juce::File get_program_file(const juce::String &bank_name_,
-                                          const juce::String &program_name_) noexcept
+static inline juce::File find_program_file(const juce::String &bank_name_,
+                                           const juce::String &program_name_) noexcept
 {
-    return juce::File(get_bank_folder(bank_name_).getFullPathName() + juce::String("/") +
-                      program_name_ + ".mlprog");
+    return monique_paths::find_file(get_program_path(bank_name_, program_name_));
 }
 juce::String &MoniqueSynthData::generate_programm_name(const juce::String &bank_,
                                                        juce::String &name_) noexcept
@@ -3165,7 +3146,7 @@ juce::String &MoniqueSynthData::generate_programm_name(const juce::String &bank_
     juce::String counter_name("");
     do
     {
-        juce::File program = get_program_file(bank_, name_ + counter_name);
+        juce::File program = find_program_file(bank_, name_ + counter_name);
         if (program.exists())
         {
             counter_name = juce::String(" - ") + juce::String(counter);
@@ -3228,7 +3209,7 @@ bool MoniqueSynthData::rename(const juce::String &new_name_) noexcept
     if (current_program == -1)
         return false;
 
-    juce::File program = get_program_file(
+    juce::File program = find_program_file(
         banks[current_bank], program_names_per_bank.getReference(current_bank)[current_program]);
 
     juce::String name = new_name_;
@@ -3236,8 +3217,11 @@ bool MoniqueSynthData::rename(const juce::String &new_name_) noexcept
     generate_programm_name(banks[current_bank], name);
     if (program.existsAsFile())
     {
-        success = program.moveFileTo(get_bank_folder(banks[current_bank]).getFullPathName() +
-                                     juce::String("/") + name + ".mlprog");
+        const auto renamed = get_user_program_file(banks[current_bank], name);
+        // factory sounds stay put, so renaming one makes a copy
+        success = renamed.getParentDirectory().createDirectory() &&
+                  (program.isAChildOf(monique_paths::user_folder()) ? program.moveFileTo(renamed)
+                                                                    : program.copyFileTo(renamed));
     }
 
     if (success)
@@ -3257,7 +3241,6 @@ bool MoniqueSynthData::replace() noexcept
 
     juce::String bank_name = banks[current_bank];
     juce::String program_name = program_names_per_bank.getReference(current_bank)[current_program];
-    juce::File program = get_program_file(bank_name, program_name);
     bool success = true;
     /*
     AlertWindow::showOkCancelBox
@@ -3287,7 +3270,7 @@ bool MoniqueSynthData::remove() noexcept
     juce::String old_program_name =
         program_names_per_bank.getReference(current_bank)[current_program];
     juce::String old_bank_name = banks[current_bank];
-    juce::File program = get_program_file(old_bank_name, old_program_name);
+    juce::File program = get_user_program_file(old_bank_name, old_program_name);
     {
         static bool fix_oss_port_issue = false;
         jassert(fix_oss_port_issue);
@@ -3370,7 +3353,7 @@ bool MoniqueSynthData::load(const juce::String bank_name_, const juce::String pr
                             bool load_morph_groups, bool ignore_warnings_) noexcept
 {
     bool success = false;
-    juce::File program_file = get_program_file(bank_name_, program_name_);
+    juce::File program_file = find_program_file(bank_name_, program_name_);
     // last_bank = bank_name_;
     // last_program = program_name_;
     auto xml = juce::XmlDocument(program_file).getDocumentElement();
@@ -3472,11 +3455,11 @@ void MoniqueSynthData::save_to(juce::XmlElement *xml_) noexcept
 bool MoniqueSynthData::write2file(const juce::String &bank_name_,
                                   const juce::String &program_name_) noexcept
 {
-    juce::File program_file = get_program_file(bank_name_, program_name_);
+    const auto program_file = get_user_program_file(bank_name_, program_name_);
 
     juce::XmlElement xml("PROJECT-1.0");
     save_to(&xml);
-    return xml.writeTo(program_file, {});
+    return program_file.getParentDirectory().createDirectory() && xml.writeTo(program_file, {});
 }
 void MoniqueSynthData::read_from(const juce::XmlElement *xml_) noexcept
 {
@@ -3566,8 +3549,7 @@ void MoniqueSynthData::read_from(const juce::XmlElement *xml_) noexcept
 //==============================================================================
 void MoniqueSynthData::save_settings() const noexcept
 {
-    juce::File folder = GET_ROOT_FOLDER();
-    folder = juce::File(folder.getFullPathName() + PROJECT_FOLDER);
+    const auto folder = monique_paths::user_folder();
     if (folder.createDirectory())
     {
         juce::File settings_session_file(
@@ -3650,34 +3632,7 @@ void MoniqueSynthData::ask_and_save_if_changed(bool with_new_option) noexcept
 }
 void MoniqueSynthData::load_settings() noexcept
 {
-    juce::File project_folder = GET_ROOT_FOLDER();
-    project_folder = juce::File(project_folder.getFullPathName() + PROJECT_FOLDER);
-    juce::File init_file = juce::File(project_folder.getFullPathName() + "/version.cfg");
-    {
-        if (not init_file.exists())
-        {
-            {
-                juce::File a_folder =
-                    juce::File(project_folder.getFullPathName() + juce::String("/A"));
-                juce::MemoryInputStream a_stream(BinaryData::A_zip, BinaryData::A_zipSize, false);
-                juce::ZipFile a_ziped_file(a_stream);
-                a_ziped_file.uncompressTo(project_folder.getFullPathName(), false);
-            }
-            {
-                juce::File themes_folder =
-                    juce::File(project_folder.getFullPathName() + juce::String("/Themes"));
-                juce::MemoryInputStream themes_stream(BinaryData::Themes_zip,
-                                                      BinaryData::Themes_zipSize, false);
-                juce::ZipFile themes_ziped_file(themes_stream);
-                themes_ziped_file.uncompressTo(project_folder.getFullPathName(), false);
-            }
-
-            init_file.appendText(JucePlugin_VersionString);
-
-            refresh_banks_and_programms(*this);
-        }
-    }
-
+    const auto project_folder = monique_paths::user_folder();
     DBG("About to read " << project_folder.getFullPathName());
     juce::File settings_session_file =
         juce::File(project_folder.getFullPathName() + juce::String("/session.mcfg"));
@@ -3715,8 +3670,7 @@ void MoniqueSynthData::load_settings() noexcept
 //==============================================================================
 void MoniqueSynthData::save_midi() const noexcept
 {
-    juce::File folder = GET_ROOT_FOLDER();
-    folder = juce::File(folder.getFullPathName() + PROJECT_FOLDER);
+    const auto folder = monique_paths::user_folder();
     if (folder.createDirectory())
     {
         juce::File midi_file(
@@ -3737,9 +3691,7 @@ void MoniqueSynthData::save_midi() const noexcept
 }
 void MoniqueSynthData::read_midi() noexcept
 {
-    juce::File folder = GET_ROOT_FOLDER();
-    juce::File midi_file =
-        juce::File(folder.getFullPathName() + PROJECT_FOLDER + juce::String("patch.midi"));
+    const auto midi_file = monique_paths::user_folder().getChildFile("patch.midi");
     auto xml = juce::XmlDocument(midi_file).getDocumentElement();
     if (xml)
     {

@@ -24,11 +24,27 @@
 int main(int argc, char *argv[])
 {
     // monique writes its settings on shutdown, so keep it out of the real home
-    const juce::File home = juce::File::createTempFile("monique-tests");
+    const juce::File home = juce::File::createTempFile(
+        juce::String::fromUTF8("monique-tests-\xe6\x97\xa5\xe6\x9c\xac"));
     home.createDirectory();
-#if !JUCE_WINDOWS
+#if JUCE_WINDOWS
+    _putenv_s("MONIQUE_DOCUMENT_FOLDER", home.getFullPathName().toRawUTF8());
+#else
+    for (const char *name : {"XDG_DATA_HOME", "XDG_CONFIG_HOME", "MONIQUE_DOCUMENT_FOLDER"})
+    {
+        unsetenv(name);
+    }
     setenv("HOME", home.getFullPathName().toRawUTF8(), 1);
     setenv("CFFIXED_USER_HOME", home.getFullPathName().toRawUTF8(), 1);
+
+    home.getChildFile("Documents").createDirectory();
+#if JUCE_MAC
+    const auto library = home.getChildFile("Library/Application Support");
+#else
+    const auto library = home.getChildFile(".local/share");
+#endif
+    // what a per user install puts down
+    juce::File(MONIQUE_INSTALLER_ASSETS).copyDirectoryTo(library);
 #endif
 
     int result = 0;
