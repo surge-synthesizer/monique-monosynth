@@ -2740,6 +2740,8 @@ void MoniqueSynthData::set_morph_source_data_from_current(int morpher_id_, bool 
         morph_group_source = morph_group_4.get();
         break;
     }
+    default:
+        return;
     }
 
     for (int i = 0; i != morph_group_to_update->params.size(); ++i)
