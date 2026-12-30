@@ -82,8 +82,6 @@ struct ParameterInfo
     const juce::String name;
     const juce::String short_name;
 
-    int parameter_host_id;
-
     // HACK
     bool is_inverted;
 

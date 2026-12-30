@@ -3672,7 +3672,7 @@ void MoniqueSynthData::load_settings() noexcept
                 themes_ziped_file.uncompressTo(project_folder.getFullPathName(), false);
             }
 
-            init_file.appendText(ProjectInfo::versionString);
+            init_file.appendText(JucePlugin_VersionString);
 
             refresh_banks_and_programms(*this);
         }

@@ -21,6 +21,8 @@
 #include "App.h"
 #include "mono_AudioDeviceManager.h"
 
+#include <unordered_map>
+
 class MIDIControlHandler;
 struct MoniqueSynthData;
 class Monique_Ui_SegmentedMeter;
@@ -102,6 +104,12 @@ class MoniqueAudioProcessor : public juce::AudioProcessor,
   private:
     // ==============================================================================
     /// AUTOMATION PARAMETERS
+    struct HostParameters
+    {
+        juce::AudioProcessorParameter *value;
+        juce::AudioProcessorParameter *modulation;
+    };
+    std::unordered_map<const Parameter *, HostParameters> host_parameters;
     void init_automatable_parameters() noexcept;
     juce::AudioProcessorParameter *get_host_parameter(const Parameter *param_,
                                                       bool modulation_) const noexcept;

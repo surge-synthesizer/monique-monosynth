@@ -8,4 +8,6 @@ On Linux, if you would rather not install a deb, download the Linux ZIP archive,
 
 We also provide a ZIP archive for Windows, which you can unpack and copy into place yourself.
 
+**If you have projects from Monique 1.2 or earlier:** they open with the right sound, but automation of Monique's parameters is lost. If you need it, use the [last nightly before the change](https://github.com/surge-synthesizer/monique-monosynth/releases/tag/Juce7_Nightly) instead.
+
 Enjoy!

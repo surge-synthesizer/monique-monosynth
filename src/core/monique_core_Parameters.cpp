@@ -52,7 +52,7 @@ COLD ParameterInfo::ParameterInfo(TYPES_DEF type_,
 
       num_steps(num_steps_),
 
-      name(name_), short_name(short_name_), parameter_host_id(-1), is_inverted(false)
+      name(name_), short_name(short_name_), is_inverted(false)
 {
 }
 

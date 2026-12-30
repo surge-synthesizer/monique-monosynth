@@ -20,10 +20,11 @@
 #include <cmath>
 #include <iterator>
 #include <memory>
+#include <set>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-#include "host_parameter_names.h"
+#include "host_parameters_1_3.h"
 
 juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter();
 
@@ -85,18 +86,40 @@ float render_note(juce::AudioProcessor &plugin, int blocks)
 }
 } // namespace
 
-TEST_CASE("Host parameters keep their order", "[parameters]")
+TEST_CASE("Host parameters keep their ids and order", "[parameters]")
 {
     auto plugin = make_plugin();
     const auto &params = plugin->getParameters();
-    REQUIRE(params.size() == (int)std::size(host_parameter_names));
+    REQUIRE(params.size() == (int)std::size(expected_host_parameters));
 
+    int last_version_hint = 0;
     for (int i = 0; i < params.size(); ++i)
     {
-        INFO("parameter " << i);
-        REQUIRE(params[i]->getName(1000) == host_parameter_names[i]);
-        // an explicit id would change what vst3, au and clap hosts see
-        REQUIRE(dynamic_cast<juce::HostedAudioProcessorParameter *>(params[i]) == nullptr);
+        const auto &expected = expected_host_parameters[i];
+        INFO("parameter " << i << " " << expected.id);
+        auto *param = dynamic_cast<juce::HostedAudioProcessorParameter *>(params[i]);
+        REQUIRE(param != nullptr);
+        REQUIRE(param->getParameterID() == expected.id);
+        REQUIRE(param->getName(1000) == expected.name);
+        // logic lists parameters by hint
+        REQUIRE(param->getVersionHint() > last_version_hint);
+        last_version_hint = param->getVersionHint();
+    }
+}
+
+TEST_CASE("Host parameter ids never clash", "[parameters]")
+{
+    auto plugin = make_plugin();
+    std::set<juce::uint32> ids;
+    for (auto *param : plugin->getParameters())
+    {
+        const auto id =
+            dynamic_cast<juce::HostedAudioProcessorParameter *>(param)->getParameterID();
+        const auto vst3_id = juce::VST3ClientExtensions::convertJuceParameterId(id);
+        INFO(id << " is " << vst3_id);
+        REQUIRE(ids.insert(vst3_id).second);
+        // juce keeps this range for the vst3's midi controllers
+        REQUIRE((vst3_id < 0x6d636d00 || vst3_id >= 0x6d640000));
     }
 }
 
@@ -144,7 +167,7 @@ TEST_CASE("Saved state restores every parameter", "[state]")
 
     for (int i = 0; i < source->getParameters().size(); ++i)
     {
-        INFO(host_parameter_names[i]);
+        INFO(expected_host_parameters[i].name);
         REQUIRE(restored->getParameters()[i]->getValue() ==
                 Approx(source->getParameters()[i]->getValue()).margin(1e-4));
     }

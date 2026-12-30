@@ -49,6 +49,15 @@ To agree to this document,
 please add your name to the `AUTHORS` list in a git transaction where you indicate in the git log message
 that you consent to the CLA. You only need to do this once, and you can do it in your first commit to the repo.
 
+# Moving to 1.3 from an older Monique
+
+Projects saved with an older Monique open with the right sound, but their automation of Monique's parameters is lost and
+has to be drawn again. Version 1.3 gives every parameter a new id, because in the older VST3 90 of them shared an id with
+a MIDI controller and ignored automation.
+
+If you need an old project as it was, use the [last nightly before the change](https://github.com/surge-synthesizer/monique-monosynth/releases/tag/Juce7_Nightly).
+You can only have one of the two installed at a time.
+
 # Known issues
 
 If the macOS standalone starts but is silent, and you ran a version of Monique from before April 2024, it may have
