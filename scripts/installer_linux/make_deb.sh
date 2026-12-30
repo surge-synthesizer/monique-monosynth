@@ -41,7 +41,7 @@ mkdir ./installer-tmp
 pushd ./installer-tmp
 
 # Names
-PLUG_NAME=MoniqueMonosynth
+DATA_DIR="Surge Synth Team/Monique"
 # debian package names must be lower case
 PACKAGE_NAME="moniquemonosynth"
 
@@ -52,14 +52,14 @@ rm -rf ${PACKAGE_NAME} product
 mkdir -p ${PACKAGE_NAME}/usr/lib/vst3
 mkdir -p ${PACKAGE_NAME}/usr/lib/clap
 mkdir -p ${PACKAGE_NAME}/usr/bin
-mkdir -p ${PACKAGE_NAME}/usr/share/Surge\ Synth\ Team/${PLUG_NAME}/doc
+mkdir -p "${PACKAGE_NAME}/usr/share/${DATA_DIR}/doc"
 mkdir -p ${PACKAGE_NAME}/DEBIAN
 chmod -R 0755 ${PACKAGE_NAME}
 
-touch ${PACKAGE_NAME}/usr/share/Surge\ Synth\ Team/${PLUG_NAME}/doc/changelog.Debian
+touch "${PACKAGE_NAME}/usr/share/${DATA_DIR}/doc/changelog.Debian"
 DATE=`date --rfc-email`
 MSG=`git log -n 1 --pretty="%s (git hash %H)"`
-cat <<EOT > ${PACKAGE_NAME}/usr/share/Surge\ Synth\ Team/${PLUG_NAME}/doc/changelog.Debian
+cat <<EOT > "${PACKAGE_NAME}/usr/share/${DATA_DIR}/doc/changelog.Debian"
 ${PACKAGE_NAME} (${DEB_VERSION}) stable; urgency=medium
 
   * ${MSG}
@@ -67,12 +67,12 @@ ${PACKAGE_NAME} (${DEB_VERSION}) stable; urgency=medium
 
  -- Surge Synthesizer Team <noreply@github.com>  ${DATE}
 EOT
-gzip -9 -n ${PACKAGE_NAME}/usr/share/Surge\ Synth\ Team/${PLUG_NAME}/doc/changelog.Debian
+gzip -9 -n "${PACKAGE_NAME}/usr/share/${DATA_DIR}/doc/changelog.Debian"
 
 #copy data and vst plugins
 
-cp ${SOURCEDIR}/LICENSE-agpl3 ${PACKAGE_NAME}/usr/share/Surge\ Synth\ Team/${PLUG_NAME}/doc/
-cp -r ${SOURCEDIR}/assets/installer/Surge\ Synth\ Team/MoniqueMonosynth/* ${PACKAGE_NAME}/usr/share/Surge\ Synth\ Team/${PLUG_NAME}/
+cp ${SOURCEDIR}/LICENSE-agpl3 "${PACKAGE_NAME}/usr/share/${DATA_DIR}/doc/"
+cp -r "${SOURCEDIR}/assets/installer/${DATA_DIR}"/* "${PACKAGE_NAME}/usr/share/${DATA_DIR}/"
 
 # Copy the VST3 bundle
 cp -r "${INDIR}/MoniqueMonosynth.vst3" ${PACKAGE_NAME}/usr/lib/vst3/

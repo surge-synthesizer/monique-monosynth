@@ -131,6 +131,7 @@ juce_add_plugin(MoniqueMonosynth
 set(MONIQUE_SOURCES
     ${CMAKE_SOURCE_DIR}/src/core/monique_core_Datastructures.cpp
     ${CMAKE_SOURCE_DIR}/src/core/monique_core_Parameters.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/monique_core_Paths.cpp
     ${CMAKE_SOURCE_DIR}/src/core/monique_core_Processor.cpp
     ${CMAKE_SOURCE_DIR}/src/core/monique_core_Synth.cpp
     ${CMAKE_SOURCE_DIR}/src/core/mono_AudioDeviceManager.cpp
@@ -178,6 +179,9 @@ target_link_libraries(monique-deps INTERFACE
     mts-client
 
     version_information
+
+    sst-plugininfra::filesystem
+    sst-plugininfra
 )
 
 target_link_libraries(MoniqueMonosynth PRIVATE monique-deps)
@@ -239,4 +243,10 @@ include(basic_installer)
 
 if(MONIQUE_BUILD_TESTS)
     add_subdirectory(src/tests)
+endif()
+
+# a handy rule to install the assets on linux systems
+if(UNIX AND NOT APPLE)
+    install(DIRECTORY "${CMAKE_SOURCE_DIR}/assets/installer/Surge Synth Team"
+            DESTINATION ${CMAKE_INSTALL_PREFIX}/share)
 endif()

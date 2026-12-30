@@ -16,6 +16,7 @@
 */
 
 #include "mono_AudioDeviceManager.h"
+#include "monique_core_Paths.h"
 
 //==============================================================================
 //==============================================================================
@@ -338,8 +339,7 @@ COLD juce::String mono_AudioDeviceManager::read_defaults() noexcept
 
 COLD void mono_AudioDeviceManager::save() const noexcept
 {
-    juce::File folder = GET_ROOT_FOLDER();
-    folder = juce::File(folder.getFullPathName() + PROJECT_FOLDER);
+    const auto folder = monique_paths::user_folder();
     if (folder.createDirectory())
     {
         juce::File device_file(
@@ -358,9 +358,7 @@ COLD juce::String mono_AudioDeviceManager::read() noexcept
     std::cout << "MONIQUE: init audio" << std::endl;
 #endif
 
-    juce::File folder = GET_ROOT_FOLDER();
-    juce::File device_file =
-        juce::File(folder.getFullPathName() + PROJECT_FOLDER + juce::String("devices.mcfg"));
+    const auto device_file = monique_paths::user_folder().getChildFile("devices.mcfg");
 
     juce::String error;
     if (auto xml = juce::XmlDocument(device_file).getDocumentElement().release())

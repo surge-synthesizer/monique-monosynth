@@ -95,6 +95,8 @@ elseif (WIN32)
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
             COMMAND ${CMAKE_COMMAND} -E make_directory installer
             COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/resources/installer/ZipReadmeWindows.txt ${MONIQUE_PRODUCT_DIR}/Readme.txt
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${MONIQUE_PRODUCT_DIR}/Surge Synth Team"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/installer/Surge Synth Team" "${MONIQUE_PRODUCT_DIR}/Surge Synth Team"
             COMMAND 7z a -r installer/${MONIQUE_ZIP} ${MONIQUE_PRODUCT_DIR}/
             COMMAND ${CMAKE_COMMAND} -E echo "ZIP Installer in: installer/${MONIQUE_ZIP}"
         )

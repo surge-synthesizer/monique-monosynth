@@ -23,28 +23,62 @@ same() {
 }
 
 check_installed() {
+    local factory="$1/Surge Synth Team/Monique"
     same "${PRODUCTS}/MoniqueMonosynth.vst3" "${HOME}/.vst3/MoniqueMonosynth.vst3"
     same "${PRODUCTS}/MoniqueMonosynth.clap" "${HOME}/.clap/MoniqueMonosynth.clap"
     same "${PRODUCTS}/MoniqueMonosynth" "${HOME}/.local/bin/MoniqueMonosynth"
-    same "${PRODUCTS}/Surge Synth Team/MoniqueMonosynth/doc" "$1/Surge Synth Team/MoniqueMonosynth/doc"
+    same "${PRODUCTS}/Surge Synth Team/Monique" "${factory}"
     [[ -x "${HOME}/.local/bin/MoniqueMonosynth" ]] || fail "standalone is not executable"
+    [[ -f "${factory}/Themes/DARK.mcol" ]] || fail "no DARK theme"
+    [[ -n "$(find "${factory}/Patches" -name '*.mlprog' -print -quit)" ]] || fail "no patches"
+    check_no_temps
+}
+
+check_no_temps() {
     [[ -z "$(find "${WORK}" -name '.monique-install-*')" ]] || fail "temporary files left behind"
+}
+
+check_uninstalled() {
+    local left
+    left="$(find "${WORK}/homes" ! -type d ! -name mine.mlprog)"
+    [[ -z ${left} ]] || fail "uninstall left ${left}"
+    [[ ! -e "$1/Surge Synth Team" ]] || fail "uninstall left the factory folder"
 }
 
 new_home() {
     export HOME="${WORK}/homes/$1"
-    mkdir -p "${HOME}"
+    mkdir -p "${HOME}/Documents/Surge Synth Team/Monique/Patches"
+    touch "${HOME}/Documents/Surge Synth Team/Monique/Patches/mine.mlprog"
 }
 
 unset XDG_DATA_HOME
 
-echo "== default location, install, upgrade"
+echo "== default location, install, upgrade, uninstall"
 new_home "a user"
 "${SCRIPT}"
 check_installed "${HOME}/.local/share"
+touch "${HOME}/.local/share/Surge Synth Team/Monique/Patches/stale.mlprog"
 touch "${HOME}/.vst3/MoniqueMonosynth.vst3/stale"
-"${SCRIPT}" >/dev/null
+before="$(find "${HOME}" | sort)"
+for answer in "n" ""; do
+    for mode in "" "--uninstall"; do
+        if OUT="$("${SCRIPT}" ${mode:+"${mode}"} <<<"${answer}")"; then
+            fail "'${answer}' did not stop ${mode:-the upgrade}"
+        fi
+        grep -q "Patches/stale.mlprog" <<<"${OUT}" || fail "extra patch was not listed"
+    done
+done
+if "${SCRIPT}" </dev/null; then
+    fail "upgraded without an answer"
+fi
+[[ "$(find "${HOME}" | sort)" == "${before}" ]] || fail "a declined prompt changed files"
+"${SCRIPT}" <<<"y"
 check_installed "${HOME}/.local/share"
+"${SCRIPT}" --yes </dev/null >/dev/null
+check_installed "${HOME}/.local/share"
+"${SCRIPT}" --uninstall --yes
+check_uninstalled "${HOME}/.local/share"
+[[ -e "${HOME}/Documents/Surge Synth Team/Monique/Patches/mine.mlprog" ]] || fail "user patch was removed"
 
 echo "== XDG_DATA_HOME"
 new_home xdg
@@ -52,13 +86,22 @@ export XDG_DATA_HOME="${HOME}/my data"
 "${SCRIPT}" >/dev/null
 check_installed "${XDG_DATA_HOME}"
 [[ ! -e "${HOME}/.local/share" ]] || fail "XDG_DATA_HOME was ignored"
+"${SCRIPT}" --uninstall --yes >/dev/null
+check_uninstalled "${XDG_DATA_HOME}"
+
+echo "== relative XDG_DATA_HOME is ignored"
+new_home relative
+export XDG_DATA_HOME="relative"
+"${SCRIPT}" >/dev/null
+check_installed "${HOME}/.local/share"
+"${SCRIPT}" --uninstall --yes >/dev/null
 unset XDG_DATA_HOME
 
 echo "== an incomplete zip changes nothing"
 new_home incomplete
 mv "${PRODUCTS}/Surge Synth Team" "${WORK}/aside"
 if "${SCRIPT}"; then
-    fail "installed an incomplete download"
+    fail "installed without factory content"
 fi
 [[ ! -e "${HOME}/.vst3" ]] || fail "a failed install changed the home directory"
 

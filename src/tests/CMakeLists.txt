@@ -2,6 +2,7 @@ juce_add_console_app(monique-tests PRODUCT_NAME "monique-tests")
 
 target_sources(monique-tests PRIVATE
     main.cpp
+    paths.cpp
     plugin.cpp
     ${MONIQUE_SOURCES}
 )
@@ -13,6 +14,7 @@ target_include_directories(monique-tests PRIVATE
 target_compile_definitions(monique-tests PRIVATE
     $<TARGET_PROPERTY:MoniqueMonosynth,COMPILE_DEFINITIONS>
     JUCE_HEADLESS_PLUGIN_CLIENT=1
+    MONIQUE_INSTALLER_ASSETS="${CMAKE_SOURCE_DIR}/assets/installer"
     JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=0
 )
 

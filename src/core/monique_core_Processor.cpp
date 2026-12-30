@@ -16,6 +16,7 @@
 */
 
 #include "monique_core_Processor.h"
+#include "monique_core_Paths.h"
 
 #include "monique_core_Datastructures.h"
 #include "monique_core_HostParameters.h"
@@ -109,8 +110,7 @@ static inline void crash_handler(void *)
        A void() function type, used by setApplicationCrashHandler().
        typedef void (*CrashHandlerFunction)();
     */
-    juce::File folder = GET_ROOT_FOLDER();
-    folder = juce::File(folder.getFullPathName() + PROJECT_FOLDER);
+    const auto folder = monique_paths::user_folder();
     folder.createDirectory();
     juce::File report(folder.getFullPathName() + juce::String("/crash_log.txt"));
     report.appendText(juce::String("\n\n\n") + juce::String(juce::Time::getMillisecondCounter()));

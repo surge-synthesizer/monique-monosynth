@@ -225,33 +225,6 @@ template <int num_channels> class mono_AudioSampleBuffer
 // --------------------------------------------------------------------------------------------
 // --------------------------------------------------------------------------------------------
 
-#define PROJECT_FOLDER juce::String("/Monoplugs/Monique/")
-#define THEMES_FOLDER juce::String("/Monoplugs/Monique/Themes/")
-#define MIDI_FOLDER juce::String("/Monoplugs/Monique/MIDI/")
-#if JUCE_MAC
-#define ROOT_FOLDER userApplicationDataDirectory
-#elif JUCE_LINUX || RASPBERRY || JUCE_ANDROID
-#define ROOT_FOLDER userApplicationDataDirectory
-#elif JUCE_WINDOWS
-#define ROOT_FOLDER userApplicationDataDirectory
-#elif JUCE_IOS
-#define ROOT_FOLDER userApplicationDataDirectory
-#endif
-
-#if JUCE_MAC || JUCE_IOS
-static inline juce::File GET_ROOT_FOLDER() noexcept
-{
-    return juce::File(juce::File::getSpecialLocation(juce::File::SpecialLocationType::ROOT_FOLDER)
-                          .getFullPathName() +
-                      juce::String("/Application Support/"));
-}
-#else
-static inline juce::File GET_ROOT_FOLDER() noexcept
-{
-    return juce::File::getSpecialLocation(juce::File::SpecialLocationType::ROOT_FOLDER);
-}
-#endif
-
 // --------------------------------------------------------------------------------------------
 // --------------------------------------------------------------------------------------------
 // --------------------------------------------------------------------------------------------
@@ -259,62 +232,6 @@ static inline juce::File GET_ROOT_FOLDER() noexcept
 class Status
 {
     juce::String __state;
-
-    /** This method must store the given string somewhere in your app's
-        persistent properties, so it can be retrieved later by getState().
-    */
-    void saveState(const juce::String &state_)
-    {
-        juce::File project_folder = GET_ROOT_FOLDER();
-        project_folder = juce::File(project_folder.getFullPathName() + PROJECT_FOLDER);
-
-        juce::File settings_session_file =
-            juce::File(project_folder.getFullPathName() + juce::String("/session.mcfg"));
-
-        auto xml = juce::XmlDocument(settings_session_file).getDocumentElement();
-        if (xml)
-        {
-            if (xml->hasTagName("SETTINGS-1.0"))
-            {
-                xml->setAttribute("LAST_SAMPLE", state_);
-                xml->writeTo(settings_session_file, {});
-            }
-        }
-        else if (project_folder.createDirectory())
-        {
-            juce::XmlElement xml("SETTINGS-1.0");
-
-            xml.setAttribute("LAST_SAMPLE", state_);
-            xml.writeTo(settings_session_file, {});
-        }
-
-        state(state_, true);
-    }
-
-    /** This method must retrieve the last state that was provided by the
-        saveState method.
-
-        On first-run, it should just return an empty string.
-    */
-    juce::String getState()
-    {
-        juce::File project_folder = GET_ROOT_FOLDER();
-        project_folder = juce::File(project_folder.getFullPathName() + PROJECT_FOLDER);
-        juce::File settings_session_file =
-            juce::File(project_folder.getFullPathName() + juce::String("/session.mcfg"));
-        auto xml = juce::XmlDocument(settings_session_file).getDocumentElement();
-        juce::String state_;
-        if (xml)
-        {
-            if (xml->hasTagName("SETTINGS-1.0"))
-            {
-                state_ = xml->getStringAttribute("LAST_SAMPLE", "");
-                return state(state_, state_.length() > 30); // PREVENT FROM INVALID KEYS
-            }
-        }
-
-        return state();
-    }
 
   public:
     juce::String state(juce::String state_ = "", bool write_ = false) noexcept
