@@ -1,0 +1,393 @@
+name: Build Monique
+on:
+  push:
+    branches:
+      - main
+      - rel_*
+      - test/*
+    tags:
+      - 'v**'
+  pull_request:
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build_plugin:
+    name: Build - ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    # the azure credential only trusts jobs in this environment
+    environment: ${{ matrix.upload_asset && startsWith(matrix.name, 'windows') && github.repository_owner == 'surge-synthesizer' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'windows-signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write  # azure login
+    env:
+      SIGN_WINDOWS: ${{ matrix.upload_asset && startsWith(matrix.name, 'windows') && github.repository_owner == 'surge-synthesizer' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    strategy:
+      matrix:
+        include:
+          - os: windows-2022
+            name: windows-msvc-x64
+            cmake_args: -Ax64
+            upload_asset: true
+            pr_build: Debug
+
+          - os: windows-2022
+            name: windows-arm64ec
+            cmake_args: -G"Visual Studio 17 2022" -A arm64ec -DCMAKE_SYSTEM_VERSION=10 -DMONIQUE_EXTRA_ZIP_NAME="-arm64ec"
+            upload_asset: true
+            pr_build: Debug
+
+          - os: windows-2022
+            name: windows-arm64
+            cmake_args: -G"Visual Studio 17 2022" -A arm64 -DCMAKE_SYSTEM_VERSION=10 -DMONIQUE_EXTRA_ZIP_NAME="-arm64"
+            upload_asset: true
+            pr_build: Debug
+
+          - os: windows-2022
+            name: windows-clang-cl
+            cmake_args: -G"Visual Studio 17 2022" -A x64 -T ClangCL -DCMAKE_SYSTEM_VERSION=10 -DMONIQUE_EXTRA_ZIP_NAME="-clang-cl"
+            upload_asset: false
+            pr_build: Debug
+
+          - os: macos-latest
+            name: macos
+            cmake_args: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -GNinja
+            upload_asset: true
+            pr_build: Debug
+
+          - os: ubuntu-latest
+            name: linux-x64 gcc14
+            cmake_args: -GNinja -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_C_COMPILER=gcc-14
+            upload_asset: false
+            pr_build: Release
+
+          - os: ubuntu-latest
+            name: linux-x64 gcc13
+            cmake_args: -GNinja -DCMAKE_CXX_COMPILER=g++-13 -DCMAKE_C_COMPILER=gcc-13
+            upload_asset: false
+            pr_build: Release
+
+          # linux ships from docker below
+          - name: ubuntu-arm
+            os: ubuntu-24.04-arm
+            cmake_args: -GNinja -DMONIQUE_EXTRA_ZIP_NAME=-aarch64
+            upload_asset: false
+            pr_build: Release
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0  # deb versions count commits and read release tags
+
+      - name: Select Xcode 26.2.0
+        if: runner.os == 'macOS'
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.2.0'
+
+      - name: Prepare for JUCE
+        uses: surge-synthesizer/sst-githubactions/prepare-for-juce@main
+        with:
+          os: ${{ runner.os }}
+
+      - uses: surge-synthesizer/sst-githubactions/install-innosetup@main
+        with:
+          version: "6.7.1"
+
+      - uses: apple-actions/import-codesign-certs@v3
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
+        with:
+          p12-file-base64: ${{ secrets.MAC_CERTS_P12 }}
+          p12-password: ${{ secrets.CERT_PWD }}
+
+
+      - name: Configure release version (Nightly)
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v')
+        run: |
+          cmake -S . -B ./build ${{ matrix.cmake_args }} -DCMAKE_BUILD_TYPE=Release -DCOPY_PLUGIN_AFTER_BUILD=FALSE -DGITHUB_ACTIONS_BUILD=TRUE
+
+      - name: Configure release version (Release)
+        if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          cmake -S . -B ./build ${{ matrix.cmake_args }} -DCMAKE_BUILD_TYPE=Release -DCOPY_PLUGIN_AFTER_BUILD=FALSE -DGITHUB_ACTIONS_BUILD=TRUE -DMONIQUE_BUILD_VERSION=${{ github.ref_name }}
+
+      - name: Build release version
+        if: github.event_name != 'pull_request'
+        run: |
+          cmake --build ./build --config Release --target monique-staged --parallel 3
+
+      - name: Configure pull request version
+        if: github.event_name == 'pull_request'
+        run: |
+          cmake -S . -B ./build ${{ matrix.cmake_args }} -DCMAKE_BUILD_TYPE=${{ matrix.pr_build }} -DCOPY_AFTER_BUILD=FALSE  -DGITHUB_ACTIONS_BUILD=TRUE
+
+      - name: Build pull request version
+        if: github.event_name == 'pull_request'
+        run: |
+          cmake --build ./build --config ${{ matrix.pr_build }} --target monique-staged --parallel 3
+
+      - name: List the resulting product
+        run: |
+          ls -l build/monique_products
+
+      - name: Log in to Azure
+        if: env.SIGN_WINDOWS == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # sign before packaging, so the zip and installer hold signed copies
+      - name: Sign Windows binaries
+        if: env.SIGN_WINDOWS == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: oss-baconpaul
+          certificate-profile-name: oss-public-trust
+          files-folder: ${{ github.workspace }}/build/monique_products
+          files-folder-filter: clap,vst3,exe
+          files-folder-recurse: true  # the vst3 is a folder
+
+      - name: Make windows zip
+        if: github.event_name != 'pull_request' && runner.os == 'Windows'
+        run: |
+          cmake --build ./build --config Release --target ${{ env.SIGN_WINDOWS == 'true' && 'monique-installer-package' || 'monique-installer' }} --parallel 3
+
+      - name: Sign Windows installer
+        if: env.SIGN_WINDOWS == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: oss-baconpaul
+          certificate-profile-name: oss-public-trust
+          files-folder: ${{ github.workspace }}/build/installer
+          files-folder-filter: exe
+
+      # restaging while packaging would silently drop a signature
+      - name: Check Windows signatures
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem build/monique_products -File -Recurse | Where-Object Extension -in .clap, .vst3, .exe) + @(Get-ChildItem build/installer -Filter *.exe)
+          $sigs = @($files | ForEach-Object { Get-AuthenticodeSignature -LiteralPath $_.FullName })
+          $sigs | Format-List Path, Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+          if ($sigs.Count -ne 4) { throw "Expected 4 files, found $($sigs.Count)" }
+          if ($sigs | Where-Object { $_.Status -ne 'Valid' -or -not $_.TimeStamperCertificate }) { throw "Unsigned or untimestamped files" }
+
+
+      - name: Make linux zip and deb
+        if: github.event_name != 'pull_request' && runner.os == 'Linux'
+        run: |
+          cmake --build ./build --config Release --target monique-installer --parallel 3
+          ls -l build/installer
+
+      - name: Make Mac
+        if: github.event_name != 'pull_request' && runner.os == 'macOS'
+        run: |
+          export MAC_SIGNING_CERT="${{ secrets.MAC_SIGNING_CERT_NAME }}"
+          export MAC_INSTALLING_CERT="${{ secrets.MAC_INSTALLING_CERT_NAME }}"
+
+          export MAC_SIGNING_ID="${{ secrets.MAC_SIGNING_ID }}"
+          export MAC_SIGNING_1UPW="${{ secrets.MAC_SIGNING_1UPW }}"
+          export MAC_SIGNING_TEAM="${{ secrets.MAC_SIGNING_TEAM }}"
+
+          cmake --build ./build --config Release --target monique-installer --parallel 3
+
+      - name: Upload artifact
+        if: ${{ matrix.upload_asset }}
+        uses: actions/upload-artifact@v4
+        with:
+          path: build/installer
+          name: dawplugin-${{ matrix.name }}
+
+
+  test_plugin:
+    name: Test - Linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Prepare for JUCE
+        uses: surge-synthesizer/sst-githubactions/prepare-for-juce@main
+        with:
+          os: ${{ runner.os }}
+
+      - name: Configure
+        run: |
+          cmake -S . -B ./build -GNinja -DCMAKE_BUILD_TYPE=Release -DCOPY_PLUGIN_AFTER_BUILD=FALSE -DGITHUB_ACTIONS_BUILD=TRUE -DMONIQUE_BUILD_TESTS=TRUE
+
+      - name: Build tests
+        run: |
+          cmake --build ./build --target monique-tests --parallel 3
+
+      - name: Run tests
+        run: |
+          ./build/src/tests/monique-tests_artefacts/Release/monique-tests
+
+  build_plugin_docker:
+    name: Build - Docker Ubuntu 22 ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            os: ubuntu-latest
+            image: ghcr.io/surge-synthesizer/sst-dockerimages/ubuntu22_gcc12:main
+            cmake_args: ""
+
+          - arch: arm64
+            os: ubuntu-24.04-arm
+            image: ghcr.io/surge-synthesizer/sst-dockerimages/ubuntu22_gcc12_arm64:main
+            cmake_args: -DMONIQUE_EXTRA_ZIP_NAME=-aarch64
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0  # deb versions count commits and read release tags
+
+      - name: Setup Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: cmake_extra
+        run: |
+          echo "This is a release build"
+          echo "cmake_extra_arg=-DMONIQUE_BUILD_VERSION=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build in Docker Nightly
+        uses: surge-synthesizer/sst-githubactions/cmake-in-docker@main
+        with:
+          image: ${{ matrix.image }}
+          username: ${{ github.actor }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          cmakeArgs: -DCMAKE_BUILD_TYPE=Release -GNinja  -DCOPY_AFTER_BUILD=FALSE  -DGITHUB_ACTIONS_BUILD=TRUE ${{ matrix.cmake_args }} ${{ steps.cmake_extra.outputs.cmake_extra_arg }}
+          target: monique-installer
+
+      - name: Show Installer Directory
+        run: |
+          ls -l ./build/installer
+
+      - name: Check glibc
+        uses: surge-synthesizer/sst-githubactions/check-glibc@main
+        with:
+          path: ./build/installer/*.deb
+          maxGlibc: "2.35"
+          maxGlibcxx: "3.4.30"
+
+      - name: Test install-to-home from the zip
+        run: |
+          scripts/installer_linux/test_install_to_home.sh "$(ls ./build/installer/moniquemonosynth-Linux*.zip)"
+
+      - name: Upload artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          path: build/installer
+          name: build-docker-linux-${{ matrix.arch }}
+
+  publish-plugin-nightly:
+    name: Publish Nightly
+    if: ${{ github.ref == 'refs/heads/main' && github.repository_owner == 'surge-synthesizer' }}
+    runs-on: ubuntu-latest
+    needs: [build_plugin, build_plugin_docker]
+    steps:
+      - name: Upload to Nightly
+        uses: surge-synthesizer/sst-githubactions/upload-to-release@main
+        with:
+          tag: Nightly
+          reuse_tag: true
+          create_tag: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+          release_blurb_file: resources/NightlyBlurb.md
+
+
+      - name: Post to Discord
+        uses: surge-synthesizer/sst-githubactions/discord-release-notify@main
+        with:
+          webhook: ${{ secrets.DISCORD_MONOPLUGS_WEBHOOK }}
+          tag: Nightly
+          title: "A New Monique Nightly build occurred"
+
+      - name: Checkout for git info
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0  # a shallow clone can shorten the hash in the links
+
+      - name: Compute Monique version components
+        id: monique_version
+        shell: bash
+        run: |
+          MONIQUE_DATE=$(date -u +"%Y-%m-%d")
+          VERSION_CHUNK=$(git rev-parse --short HEAD 2>/dev/null || echo "unknownhash")
+          echo "monique_date=$MONIQUE_DATE" >> "$GITHUB_OUTPUT"
+          echo "version_chunk=$VERSION_CHUNK" >> "$GITHUB_OUTPUT"
+
+      - name: Notify surge-synth-team.org
+        env:
+          GH_TOKEN: ${{ secrets.WEB }}
+        uses: surge-synthesizer/sst-githubactions/send-web-notification@main
+        with:
+          web_repo: "surge-synth-team.org"
+          event_type: "monique-build-nightly"
+          name: "monique"
+          version: ${{ github.ref_name }}
+          releases: |
+            {
+                "macos": "${{ github.server_url }}/surge-synthesizer/monique-monosynth/releases/download/Nightly/moniquemonosynth-macOS-${{ steps.monique_version.outputs.monique_date }}-${{ steps.monique_version.outputs.version_chunk }}.dmg",
+                "win64": "${{ github.server_url }}/surge-synthesizer/monique-monosynth/releases/download/Nightly/moniquemonosynth-Windows-${{ steps.monique_version.outputs.monique_date }}-${{ steps.monique_version.outputs.version_chunk }}.exe",
+                "win64zip": "${{ github.server_url }}/surge-synthesizer/monique-monosynth/releases/download/Nightly/moniquemonosynth-Windows-${{ steps.monique_version.outputs.monique_date }}-${{ steps.monique_version.outputs.version_chunk }}.zip",
+                "linux64": "${{ github.server_url }}/surge-synthesizer/monique-monosynth/releases/download/Nightly/moniquemonosynth-Linux-${{ steps.monique_version.outputs.monique_date }}-${{ steps.monique_version.outputs.version_chunk }}.deb",
+                "other": "${{ github.server_url }}/surge-synthesizer/monique-monosynth/releases/tag/Nightly"
+            }
+
+  publish-plugin-release:
+    name: Publish Release
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository_owner == 'surge-synthesizer'
+    runs-on: ubuntu-latest
+    needs: [build_plugin, build_plugin_docker]
+    steps:
+      - name: Upload to Release
+        uses: surge-synthesizer/sst-githubactions/upload-to-release@main
+        with:
+          tag: ${{ github.ref_name }}
+          reuse_tag: false
+          create_tag: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Post to Discord
+        uses: surge-synthesizer/sst-githubactions/discord-release-notify@main
+        with:
+          webhook: ${{ secrets.DISCORD_MONOPLUGS_WEBHOOK }}
+          tag: ${{ github.ref_name }}
+          title: "A New Monique release occurred"
+          subtitle: "Wow, go team!"
+
+      - name: Notify surge-synth-team.org
+        env:
+          GH_TOKEN: ${{ secrets.WEB }}
+        uses: surge-synthesizer/sst-githubactions/send-web-notification@main
+        with:
+          web_repo: "surge-synth-team.org"
+          event_type: "monique-build-stable"
+          name: "monique"
+          version: ${{ github.ref_name }}
+          releases: |
+            {
+                "macos": "${{ github.server_url }}/surge-synthesizer/monique-monosynth/releases/download/${{ github.ref_name }}/moniquemonosynth-macOS-${{ github.ref_name }}.dmg",
+                "win64": "${{ github.server_url }}/surge-synthesizer/monique-monosynth/releases/download/${{ github.ref_name }}/moniquemonosynth-Windows-${{ github.ref_name }}.exe",
+                "win64zip": "${{ github.server_url }}/surge-synthesizer/monique-monosynth/releases/download/${{ github.ref_name }}/moniquemonosynth-Windows-${{ github.ref_name}}.zip",
+                "linux64": "${{ github.server_url }}/surge-synthesizer/monique-monosynth/releases/download/${{ github.ref_name }}/moniquemonosynth-Linux-${{ github.ref_name }}.deb",
+                "other": "${{ github.server_url }}/surge-synthesizer/monique-monosynth/releases/tag/${{ github.ref_name }}"
+            }
