@@ -6083,7 +6083,7 @@ void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float veloci
                 {
                     virtual bool compare(int left_, int right_) const noexcept = 0;
                     virtual int get_compare_default() const noexcept = 0;
-                    virtual ~compary(){};
+                    virtual ~compary() {};
                 };
                 struct low_last_compary : public compary
                 {
