@@ -17,25 +17,26 @@
 
 #include "monique_ui_Info.h"
 
-#include "version.h"
+#include <sst/plugininfra/version_information.h>
 #include <string>
 
 //==============================================================================
 Monique_Ui_Info::Monique_Ui_Info(UiLookAndFeel *look_and_feel_)
     : original_w(1465), original_h(180), look_and_feel(look_and_feel_)
 {
-#if MAC
+#if JUCE_MAC
     std::string platform = "macOS";
-#elif WINDOWS
+#elif JUCE_WINDOWS
     std::string platform = "Windows";
-#elif LINUX
+#elif JUCE_LINUX
     std::string platform = "Linux";
 #else
     std::string platform = "GLaDOS, Orac or Skynet";
 #endif
-    info.push_back({std::string(Monique::Build::FullVersionStr) + " on " + platform});
-    info.push_back({std::string(Monique::Build::BuildDate) + " at " + Monique::Build::BuildTime +
-                    " using " + Monique::Build::BuildCompiler});
+    using Version = sst::plugininfra::VersionInformation;
+    info.push_back({std::string(Version::project_version_and_hash) + " on " + platform});
+    info.push_back({std::string(Version::build_date) + " at " + Version::build_time + " using " +
+                    Version::cmake_compiler_id + "-" + Version::cmake_compiler_version});
     setOpaque(true);
 
     copy_vers_info = std::make_unique<juce::TextButton>(juce::String());

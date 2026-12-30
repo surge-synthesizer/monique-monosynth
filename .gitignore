@@ -58,3 +58,5 @@ Makefile
 .idea
 minst.sh
 __pycache__
+BUILD_VERSION
+installer-tmp/

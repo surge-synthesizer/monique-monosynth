@@ -1,11 +1,9 @@
 # A basic installer setup.
 #
-# This cmake file introduces two targets
+# This cmake file introduces these targets
 #  monique-staged:      moves all the built assets to a well named directory
 #  monique-installer:   depends on monique-staged, builds an installer
-#
-# Right now monique-installer builds just the crudest zip file but this is the target
-# on which we will hang the proper installers later
+#  monique-installer-package:   windows only, packages what is already staged
 
 set(MONIQUE_PRODUCT_DIR ${CMAKE_BINARY_DIR}/monique_products)
 file(MAKE_DIRECTORY ${MONIQUE_PRODUCT_DIR})
@@ -13,11 +11,13 @@ file(MAKE_DIRECTORY ${MONIQUE_PRODUCT_DIR})
 add_custom_target(monique-staged)
 add_custom_target(monique-installer)
 
-function(monique_package format)
-    get_target_property(output_dir MoniqueMonosynth RUNTIME_OUTPUT_DIRECTORY)
+set(TARGET_BASE MoniqueMonosynth)
 
-    if( TARGET MoniqueMonosynth_${format})
-        add_dependencies(monique-staged MoniqueMonosynth_${format})
+function(monique_package format)
+    get_target_property(output_dir ${TARGET_BASE} RUNTIME_OUTPUT_DIRECTORY)
+
+    if(TARGET ${TARGET_BASE}_${format})
+        add_dependencies(monique-staged ${TARGET_BASE}_${format})
         add_custom_command(
                 TARGET monique-staged
                 POST_BUILD
@@ -29,8 +29,6 @@ function(monique_package format)
 endfunction()
 
 monique_package(VST3)
-monique_package(VST)
-monique_package(LV2)
 monique_package(AU)
 monique_package(CLAP)
 monique_package(Standalone)
@@ -41,75 +39,86 @@ if (WIN32)
             POST_BUILD
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
             COMMAND ${CMAKE_COMMAND} -E echo "Cleaning up windows goobits"
-            COMMAND ${CMAKE_COMMAND} -E rm -f "${MONIQUE_PRODUCT_DIR}/MoniqueMonosynth.exp"
-            COMMAND ${CMAKE_COMMAND} -E rm -f "${MONIQUE_PRODUCT_DIR}/MoniqueMonosynth.ilk"
-            COMMAND ${CMAKE_COMMAND} -E rm -f "${MONIQUE_PRODUCT_DIR}/MoniqueMonosynth.lib"
-            COMMAND ${CMAKE_COMMAND} -E rm -f "${MONIQUE_PRODUCT_DIR}/MoniqueMonosynth.pdb"
+            COMMAND ${CMAKE_COMMAND} -E rm -f "${MONIQUE_PRODUCT_DIR}/${TARGET_BASE}.exp"
+            COMMAND ${CMAKE_COMMAND} -E rm -f "${MONIQUE_PRODUCT_DIR}/${TARGET_BASE}.a64n.exp"
+            COMMAND ${CMAKE_COMMAND} -E rm -f "${MONIQUE_PRODUCT_DIR}/${TARGET_BASE}.ilk"
+            COMMAND ${CMAKE_COMMAND} -E rm -f "${MONIQUE_PRODUCT_DIR}/${TARGET_BASE}.lib"
+            COMMAND ${CMAKE_COMMAND} -E rm -f "${MONIQUE_PRODUCT_DIR}/${TARGET_BASE}.pdb"
             )
 endif ()
 
 add_dependencies(monique-installer monique-staged)
 
-add_custom_command(
-        TARGET monique-installer
-        POST_BUILD
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        COMMAND echo "Installing ${output_dir}/${format} to ${MONIQUE_PRODUCT_DIR}"
-        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/LICENSE-gpl3 ${MONIQUE_PRODUCT_DIR}/
-        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/resources/installer/ZipReadme.txt ${MONIQUE_PRODUCT_DIR}/Readme.txt
-)
-
-
-find_package(Git)
-
-if (Git_FOUND)
-    execute_process(
-            COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
-            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-            OUTPUT_VARIABLE VERSION_CHUNK
-            OUTPUT_STRIP_TRAILING_WHITESPACE
-    )
-else()
-    set(VERSION_CHUNK "unknownhash")
-endif ()
-
-string(TIMESTAMP MONIQUE_DATE "%Y-%m-%d")
+set(MONIQUE_PACKAGE_TARGETS monique-installer)
 if (WIN32)
-    set(MONIQUE_ZIP MoniqueMonosynth-${MONIQUE_DATE}-${VERSION_CHUNK}-${CMAKE_SYSTEM_NAME}-${BITS}bit.zip)
-else ()
-    set(MONIQUE_ZIP MoniqueMonosynth-${MONIQUE_DATE}-${VERSION_CHUNK}-${CMAKE_SYSTEM_NAME}.zip)
+    # monique-installer restages, which would overwrite the files ci has signed
+    add_custom_target(monique-installer-package)
+    list(APPEND MONIQUE_PACKAGE_TARGETS monique-installer-package)
 endif ()
+
+foreach (PKG ${MONIQUE_PACKAGE_TARGETS})
+    add_custom_command(
+            TARGET ${PKG}
+            POST_BUILD
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/LICENSE-agpl3 ${MONIQUE_PRODUCT_DIR}/LICENSE
+    )
+endforeach ()
+
+if (NOT DEFINED MONIQUE_BUILD_VERSION)
+    string(TIMESTAMP MONIQUE_DATE "%Y-%m-%d")
+    set(MONIQUE_BUILD_VERSION "${MONIQUE_DATE}-${GIT_COMMIT_HASH}")
+endif()
+
+message(STATUS "MONIQUE_BUILD_VERSION = ${MONIQUE_BUILD_VERSION}")
+
+set(MONIQUE_BASE moniquemonosynth-${CMAKE_SYSTEM_NAME}${MONIQUE_EXTRA_ZIP_NAME}-${MONIQUE_BUILD_VERSION})
+set(MONIQUE_ZIP ${MONIQUE_BASE}.zip)
+message(STATUS "Zip File Name is ${MONIQUE_ZIP}")
 
 if (APPLE)
     message(STATUS "Configuring for mac installer")
     add_custom_command(
             TARGET monique-installer
             POST_BUILD
+            USES_TERMINAL
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
             COMMAND ${CMAKE_COMMAND} -E make_directory installer
-            COMMAND ${CMAKE_SOURCE_DIR}/libs/sst/sst-plugininfra/scripts/installer_mac/make_installer.sh "MoniqueMonosynth" ${MONIQUE_PRODUCT_DIR} ${CMAKE_SOURCE_DIR}/resources/installer_mac ${CMAKE_BINARY_DIR}/installer "${MONIQUE_DATE}-${VERSION_CHUNK}"
+            COMMAND ${CMAKE_SOURCE_DIR}/libs/sst/sst-plugininfra/scripts/installer_mac/make_installer.sh "MoniqueMonosynth" ${MONIQUE_PRODUCT_DIR} ${CMAKE_SOURCE_DIR}/resources/installer_mac ${CMAKE_BINARY_DIR}/installer "${MONIQUE_BUILD_VERSION}" "${CMAKE_SOURCE_DIR}/assets/installer"
     )
 elseif (WIN32)
     message(STATUS "Configuring for win installer")
-    add_custom_command(
-            TARGET monique-installer
+    foreach (PKG ${MONIQUE_PACKAGE_TARGETS})
+        add_custom_command(
+            TARGET ${PKG}
             POST_BUILD
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
             COMMAND ${CMAKE_COMMAND} -E make_directory installer
+            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/resources/installer/ZipReadmeWindows.txt ${MONIQUE_PRODUCT_DIR}/Readme.txt
             COMMAND 7z a -r installer/${MONIQUE_ZIP} ${MONIQUE_PRODUCT_DIR}/
-            COMMAND ${CMAKE_COMMAND} -E echo "ZIP Installer in: installer/${MONIQUE_ZIP}")
-    find_program(MONIQUE_NUGET_EXE nuget.exe PATHS ENV "PATH")
-    if(MONIQUE_NUGET_EXE)
-        message(STATUS "NuGet found at ${MONIQUE_NUGET_EXE}")
-        add_custom_command(
-            TARGET monique-installer
-            POST_BUILD
-            WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-            COMMAND ${MONIQUE_NUGET_EXE} install Tools.InnoSetup -version 6.2.1
-            COMMAND Tools.InnoSetup.6.2.1/tools/iscc.exe /O"installer" /DMONIQUE_SRC="${CMAKE_SOURCE_DIR}" /DMONIQUE_BIN="${CMAKE_BINARY_DIR}" /DMyAppVersion="${MONIQUE_DATE}-${VERSION_CHUNK}" "${CMAKE_SOURCE_DIR}/resources/installer_win/monique${BITS}.iss")
-    else()
-        message(STATUS "NuGet not found")
-    endif()
+            COMMAND ${CMAKE_COMMAND} -E echo "ZIP Installer in: installer/${MONIQUE_ZIP}"
+        )
+        if (TARGET innosetup::compiler)
+            add_dependencies(${PKG} innosetup::compiler)
+            # the ID is what makes an upgrade replace older installs
+            add_custom_command(
+                    TARGET ${PKG}
+                    POST_BUILD
+                    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+                    COMMAND ${CMAKE_COMMAND} -E make_directory installer
+                    COMMAND innosetup::compiler
+                    /O"${CMAKE_BINARY_DIR}/installer" /F"${MONIQUE_BASE}" /DName="${TARGET_BASE}"
+                    /DNameCondensed="${TARGET_BASE}" /DVersion="${GIT_COMMIT_HASH}"
+                    /DID="8D0A95D4-10AB-4457-9366-9A86CF7A7B8F"
+                    /DCLAP /DVST3 /DSA
+                    /DIcon="${CMAKE_SOURCE_DIR}/resources/installer/logo.ico"
+                    /DArch=$<TARGET_PROPERTY:innosetup::compiler,ARCH_ID>
+                    /DLicense="${CMAKE_SOURCE_DIR}/LICENSE-agpl3"
+                    /DStagedAssets="${MONIQUE_PRODUCT_DIR}"
+                    /DData="${CMAKE_SOURCE_DIR}/assets/installer" "$<TARGET_PROPERTY:innosetup::compiler,INSTALL_SCRIPT>"
+            )
+        endif()
+    endforeach ()
 else ()
     message(STATUS "Basic Installer: Target is installer/${MONIQUE_ZIP}")
     add_custom_command(
@@ -117,6 +126,19 @@ else ()
             POST_BUILD
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
             COMMAND ${CMAKE_COMMAND} -E make_directory installer
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${MONIQUE_PRODUCT_DIR}/Surge Synth Team"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/installer/Surge Synth Team" "${MONIQUE_PRODUCT_DIR}/Surge Synth Team"
+            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/resources/installer_linux/install-to-home.sh ${MONIQUE_PRODUCT_DIR}/
+            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/resources/installer/ZipReadmeLinux.txt ${MONIQUE_PRODUCT_DIR}/Readme.txt
             COMMAND ${CMAKE_COMMAND} -E tar cvf installer/${MONIQUE_ZIP} --format=zip ${MONIQUE_PRODUCT_DIR}/
             COMMAND ${CMAKE_COMMAND} -E echo "Installer in: installer/${MONIQUE_ZIP}")
+
+    add_custom_command(
+            TARGET monique-installer
+            POST_BUILD
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+            USES_TERMINAL
+            COMMAND ${CMAKE_COMMAND} -E env DEB_BASE_VERSION=${CMAKE_PROJECT_VERSION_MAJOR}.${CMAKE_PROJECT_VERSION_MINOR}.${CMAKE_PROJECT_VERSION_PATCH}
+                scripts/installer_linux/make_deb.sh ${MONIQUE_PRODUCT_DIR} ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}/installer "${MONIQUE_BUILD_VERSION}" "${MONIQUE_EXTRA_ZIP_NAME}"
+    )
 endif ()

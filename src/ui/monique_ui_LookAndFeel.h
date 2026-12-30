@@ -366,6 +366,12 @@ class UiLookAndFeel : public juce::LookAndFeel_V2, public juce::Slider::Listener
                               const juce::Colour &backgroundColour, bool isMouseOverButton,
                               bool isButtonDown) override;
 
+    // the layout is drawn around juce 7 text sizes
+    juce::TypefaceMetricsKind getDefaultMetricsKind() const override
+    {
+        return juce::TypefaceMetricsKind::legacy;
+    }
+
     juce::Font getTextButtonFont(juce::TextButton &, int buttonHeight = 0) override;
 
     void drawButtonText(juce::Graphics &, juce::TextButton &button, bool isMouseOverButton,

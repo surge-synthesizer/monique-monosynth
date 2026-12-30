@@ -24,7 +24,7 @@
 #include "ui/monique_ui_MainWindow.h"
 #include "ui/monique_ui_Refresher.h"
 #include "ui/monique_ui_SegmentedMeter.h"
-#include "version.h"
+#include <sst/plugininfra/version_information.h>
 
 #include <memory>
 
@@ -186,8 +186,9 @@ COLD MoniqueAudioProcessor::MoniqueAudioProcessor() noexcept
     }
 
     DBG("MONIQUE: init core");
-    DBG("MONIQUE: version - " << Monique::Build::FullVersionStr << " built at "
-                              << Monique::Build::BuildDate << " " << Monique::Build::BuildTime);
+    DBG("MONIQUE: version - " << sst::plugininfra::VersionInformation::project_version_and_hash
+                              << " built at " << sst::plugininfra::VersionInformation::build_date
+                              << " " << sst::plugininfra::VersionInformation::build_time);
 
     {
         // const MessageManagerLock mmLock;
@@ -707,13 +708,9 @@ COLD MoniqueAudioProcessor::~MoniqueAudioProcessor() noexcept
     }
     else
     {
-        for (int i = 0; i != automateable_parameters.size(); ++i)
+        for (Parameter *param : synth_data->get_atomateable_parameters())
         {
-            Parameter *param(automateable_parameters.getUnchecked(i));
-            if (param)
-            {
-                param->remove_listener(this);
-            }
+            param->remove_listener(this);
         }
     }
 
@@ -1189,178 +1186,136 @@ COLD void MoniqueAudioProcessor::reset()
 //==============================================================================
 //==============================================================================
 //==============================================================================
-// NOTE THE MODULATION AMOUNT ID OF AN PARAM IS +1
-void MoniqueAudioProcessor::init_automatable_parameters() noexcept
+// one host slot, either a parameter or its modulation amount
+struct MoniqueHostParameter : juce::AudioProcessorParameter
 {
-    juce::Array<Parameter *> &all_automatable_parameters = synth_data->get_atomateable_parameters();
-    for (int i = 0; i != all_automatable_parameters.size(); ++i)
-    {
-        Parameter *param(all_automatable_parameters.getUnchecked(i));
-        jassert(!automateable_parameters.contains(param));
-        const_cast<ParameterInfo *>(&param->get_info())->parameter_host_id =
-            automateable_parameters.size();
-        automateable_parameters.add(param);
-        param->register_always_listener(this);
-        if (has_modulation(param))
-        {
-            automateable_parameters.add(nullptr);
-        }
-    }
-}
+    Parameter *const param;
+    ParameterListener *const owner;
+    const bool is_modulation;
 
-int MoniqueAudioProcessor::getNumParameters() { return automateable_parameters.size(); }
-
-bool MoniqueAudioProcessor::isParameterAutomatable(int i_) const
-{
-    Parameter *param = automateable_parameters.getUnchecked(i_);
-    if (!param)
+    MoniqueHostParameter(Parameter *param_, ParameterListener *owner_, bool is_modulation_)
+        : param(param_), owner(owner_), is_modulation(is_modulation_)
     {
-        return true;
     }
 
-    if (param->get_info().short_name.contains("CFG") ||
-        param->get_info().short_name.contains("RMT"))
+    float getValue() const override
     {
-        return false;
+        return is_modulation ? (1.0f + param->get_modulation_amount()) * 0.5f
+                             : get_percent_value(param);
     }
 
-    return true;
-}
-
-float MoniqueAudioProcessor::getParameter(int i_)
-{
-    float value = 0;
-    if (Parameter *param = automateable_parameters.getUnchecked(i_))
+    void setValue(float percent_) override
     {
-        value = get_percent_value(param);
-    }
-    else
-    {
-        value =
-            (1.0f + automateable_parameters.getUnchecked(i_ - 1)->get_modulation_amount()) * 0.5;
-    }
-    return value;
-}
-
-const juce::String MoniqueAudioProcessor::getParameterText(int i_)
-{
-    juce::String value;
-    if (Parameter *param = automateable_parameters.getUnchecked(i_))
-    {
-        value = juce::String(round001(param->get_value()));
-    }
-    else
-    {
-        value = juce::String(
-            round01(automateable_parameters.getUnchecked(i_ - 1)->get_modulation_amount() * 100));
-    }
-    return value;
-}
-
-juce::String MoniqueAudioProcessor::getParameterLabel(int i_) const
-{
-    juce::String value;
-    if (!automateable_parameters.getUnchecked(i_))
-    {
-        value = "%";
-    }
-    return value;
-}
-
-int MoniqueAudioProcessor::getParameterNumSteps(int i_)
-{
-    int value = 0;
-    if (Parameter *param = automateable_parameters.getUnchecked(i_))
-    {
-        value = get_num_steps(param);
-    }
-    else
-    {
-        value = 1000 * 2;
-    }
-    return value;
-}
-
-float MoniqueAudioProcessor::getParameterDefaultValue(int i_)
-{
-    int value = 0;
-    if (Parameter *param = automateable_parameters.getUnchecked(i_))
-    {
-        value = get_percent_default_value(param);
-    }
-    else
-    {
-        value = (1.0f + get_percent_default_modulation_value(
-                            automateable_parameters.getUnchecked(i_ - 1))) *
-                0.5;
-    }
-    return value;
-}
-
-const juce::String MoniqueAudioProcessor::getParameterName(int i_)
-{
-    juce::String name;
-    if (Parameter *param = automateable_parameters.getUnchecked(i_))
-    {
-        name = param->get_info().short_name;
-    }
-    else
-    {
-        name = automateable_parameters.getUnchecked(i_ - 1)->get_info().short_name +
-               juce::String("_MOD");
-    }
-    return name;
-}
-
-void MoniqueAudioProcessor::setParameter(int i_, float percent_)
-{
-    Parameter *param = automateable_parameters.getUnchecked(i_);
-    if (param)
-    {
-        param->add_ignore_feedback(this);
-        {
-            set_percent_value(param, percent_);
-        }
-        param->remove_ignore_feedback(this);
-    }
-    else
-    {
-        param = automateable_parameters.getUnchecked(i_ - 1);
-        param->add_ignore_feedback(this);
+        param->add_ignore_feedback(owner);
+        if (is_modulation)
         {
             param->set_modulation_amount((percent_ * 2) - 1);
         }
-        param->remove_ignore_feedback(this);
+        else
+        {
+            set_percent_value(param, percent_);
+        }
+        param->remove_ignore_feedback(owner);
+    }
+
+    float getDefaultValue() const override
+    {
+        return is_modulation ? (1.0f + get_percent_default_modulation_value(param)) * 0.5f
+                             : get_percent_default_value(param);
+    }
+
+    juce::String getName(int max_length_) const override
+    {
+        const juce::String &name = param->get_info().short_name;
+        return (is_modulation ? name + "_MOD" : name).substring(0, max_length_);
+    }
+
+    juce::String getLabel() const override { return is_modulation ? "%" : ""; }
+
+    int getNumSteps() const override { return is_modulation ? 1000 * 2 : get_num_steps(param); }
+
+    bool isAutomatable() const override
+    {
+        const juce::String &name = param->get_info().short_name;
+        return is_modulation || !(name.contains("CFG") || name.contains("RMT"));
+    }
+
+    bool isMetaParameter() const override
+    {
+        const juce::String &name = param->get_info().short_name;
+        return name.endsWith("a") && name.contains("*meta");
+    }
+
+    juce::String getText(float percent_, int) const override
+    {
+        if (is_modulation)
+        {
+            return juce::String(round01((percent_ * 2 - 1) * 100));
+        }
+        const ParameterInfo &info = param->get_info();
+        return juce::String(
+            round001(info.min_value + (info.max_value - info.min_value) * percent_));
+    }
+
+    float getValueForText(const juce::String &text_) const override
+    {
+        const float value = text_.getFloatValue();
+        if (is_modulation)
+        {
+            return juce::jlimit(0.0f, 1.0f, (value / 100 + 1) * 0.5f);
+        }
+        const ParameterInfo &info = param->get_info();
+        return juce::jlimit(0.0f, 1.0f,
+                            (value - info.min_value) / (info.max_value - info.min_value));
+    }
+};
+
+// hosts identify parameters by position, so this order can never change
+void MoniqueAudioProcessor::init_automatable_parameters() noexcept
+{
+    for (Parameter *param : synth_data->get_atomateable_parameters())
+    {
+        const_cast<ParameterInfo *>(&param->get_info())->parameter_host_id = getParameters().size();
+        addParameter(new MoniqueHostParameter(param, this, false));
+        param->register_always_listener(this);
+        if (has_modulation(param))
+        {
+            addParameter(new MoniqueHostParameter(param, this, true));
+        }
     }
 }
 
-bool MoniqueAudioProcessor::isMetaParameter(int i_) const
+juce::AudioProcessorParameter *
+MoniqueAudioProcessor::get_host_parameter(const Parameter *param_, bool modulation_) const noexcept
 {
-    Parameter *param = automateable_parameters.getUnchecked(i_);
-    if (!param)
-    {
-        param = automateable_parameters.getUnchecked(i_ - 1);
-    }
+    const int id = param_->get_info().parameter_host_id;
+    // the standalone registers no host parameters
+    return id < 0 ? nullptr : getParameters()[id + (modulation_ ? 1 : 0)];
+}
 
-    // if( TYPES_DEF::IS_BOOL != type_of( param ) )
+void MoniqueAudioProcessor::begin_host_gesture(const Parameter *param_, bool modulation_) noexcept
+{
+    if (auto *host_param = get_host_parameter(param_, modulation_))
     {
-        if (param->get_info().short_name.endsWith("a"))
-        {
-            if (param->get_info().short_name.contains("*meta"))
-            {
-                return true;
-            }
-        }
+        host_param->beginChangeGesture();
     }
+}
 
-    return false;
+void MoniqueAudioProcessor::end_host_gesture(const Parameter *param_, bool modulation_) noexcept
+{
+    if (auto *host_param = get_host_parameter(param_, modulation_))
+    {
+        host_param->endChangeGesture();
+    }
 }
 
 //==============================================================================
 void MoniqueAudioProcessor::parameter_value_changed(Parameter *param_) noexcept
 {
-    sendParamChangeMessageToListeners(param_->get_info().parameter_host_id,
-                                      get_percent_value(param_));
+    if (auto *host_param = get_host_parameter(param_, false))
+    {
+        host_param->sendValueChangedMessageToListeners(host_param->getValue());
+    }
 }
 
 void MoniqueAudioProcessor::parameter_value_changed_always_notification(Parameter *param_) noexcept
@@ -1379,8 +1334,10 @@ void MoniqueAudioProcessor::parameter_value_on_load_changed(Parameter *param_) n
 
 void MoniqueAudioProcessor::parameter_modulation_value_changed(Parameter *param_) noexcept
 {
-    sendParamChangeMessageToListeners(param_->get_info().parameter_host_id + 1,
-                                      (1.0f + param_->get_modulation_amount()) * 0.5);
+    if (auto *host_param = get_host_parameter(param_, true))
+    {
+        host_param->sendValueChangedMessageToListeners(host_param->getValue());
+    }
 }
 
 //==============================================================================

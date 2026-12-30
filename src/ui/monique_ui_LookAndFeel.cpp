@@ -929,7 +929,7 @@ void UiLookAndFeel::getIdealPopupMenuItemSize(const juce::String &text, const bo
 
         idealHeight = standardMenuItemHeight > 0 ? standardMenuItemHeight
                                                  : juce::roundToInt(font.getHeight() * 1.3f);
-        idealWidth = font.getStringWidth(text) + idealHeight * 2;
+        idealWidth = juce::GlyphArrangement::getStringWidthInt(font, text) + idealHeight * 2;
     }
 }
 
@@ -2315,7 +2315,7 @@ void UiLookAndFeel::drawDocumentWindowTitleBar(juce::DocumentWindow &window, juc
     juce::Font font = defaultFont.withHeight(h * 0.65f);
     g.setFont(font);
 
-    int textW = font.getStringWidth(window.getName());
+    int textW = juce::GlyphArrangement::getStringWidthInt(font, window.getName());
     int iconW = 0;
     int iconH = 0;
 

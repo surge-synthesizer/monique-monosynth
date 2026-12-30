@@ -218,7 +218,7 @@ class MoniqueSynthesizer : public juce::Synthesiser
 
         struct MidiMessageCompareable : public juce::MidiMessage
         {
-            bool operator==(const juce::MidiMessage &other_) const noexcept
+            bool operator==(const MidiMessageCompareable &other_) const noexcept
             {
                 if (other_.isNoteOn())
                 {

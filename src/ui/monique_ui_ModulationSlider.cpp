@@ -1019,15 +1019,15 @@ void Monique_Ui_DualSlider::resized()
         button_top->setBounds(0, 0, 60, 30);
     if (label_top)
         label_top->setBounds(0, 0, 60, 30);
-        /*
+    /*
 
-        button_bottom->setBounds (0, 100, 60, 30);
-        slider_modulation->setBounds (0, 38, 60, 56);
-        label->setBounds (0, 100, 60, 30);
-        button_top->setBounds (0, 0, 60, 30);
-        slider_value->setBounds (0, 38, 60, 56);
-        label_top->setBounds (0, 0, 60, 30);
-        */
+    button_bottom->setBounds (0, 100, 60, 30);
+    slider_modulation->setBounds (0, 38, 60, 56);
+    label->setBounds (0, 100, 60, 30);
+    button_top->setBounds (0, 0, 60, 30);
+    slider_value->setBounds (0, 38, 60, 56);
+    label_top->setBounds (0, 0, 60, 30);
+    */
 #include "mono_ui_includeHacks_END.h"
 }
 
@@ -1143,19 +1143,17 @@ void Monique_Ui_DualSlider::sliderDragStarted(juce::Slider *slider_)
 {
     if (slider_value.get() == slider_)
     {
-        audio_processor->beginParameterChangeGesture(front_parameter->get_info().parameter_host_id);
+        audio_processor->begin_host_gesture(front_parameter, false);
     }
     else if (slider_modulation.get() == slider_)
     {
         if (back_parameter)
         {
-            audio_processor->beginParameterChangeGesture(
-                back_parameter->get_info().parameter_host_id);
+            audio_processor->begin_host_gesture(back_parameter, false);
         }
         else
         {
-            audio_processor->beginParameterChangeGesture(
-                front_parameter->get_info().parameter_host_id + 1);
+            audio_processor->begin_host_gesture(front_parameter, true);
         }
     }
 }
@@ -1163,19 +1161,17 @@ void Monique_Ui_DualSlider::sliderDragEnded(juce::Slider *slider_)
 {
     if (slider_value.get() == slider_)
     {
-        audio_processor->endParameterChangeGesture(front_parameter->get_info().parameter_host_id);
+        audio_processor->end_host_gesture(front_parameter, false);
     }
     else if (slider_modulation.get() == slider_)
     {
         if (back_parameter)
         {
-            audio_processor->endParameterChangeGesture(
-                back_parameter->get_info().parameter_host_id);
+            audio_processor->end_host_gesture(back_parameter, false);
         }
         else
         {
-            audio_processor->endParameterChangeGesture(
-                front_parameter->get_info().parameter_host_id + 1);
+            audio_processor->end_host_gesture(front_parameter, true);
         }
     }
 }

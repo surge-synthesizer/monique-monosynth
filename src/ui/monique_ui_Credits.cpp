@@ -17,7 +17,7 @@
 
 #include "monique_ui_Credits.h"
 
-#include "version.h"
+#include <sst/plugininfra/version_information.h>
 
 //==============================================================================
 monique_ui_Credits::monique_ui_Credits(Monique_Ui_Refresher *ui_refresher_)
@@ -307,8 +307,9 @@ void monique_ui_Credits::paint(juce::Graphics &g)
     auto r = getLocalBounds().withTrimmedTop(getLocalBounds().getHeight() - 14).translated(0, -5);
     g.setColour(juce::Colours::lightgrey);
     g.setFont(12);
-    g.drawText(std::string("Version: ") + Monique::Build::FullVersionStr +
-                   " Built: " + Monique::Build::BuildDate + " " + Monique::Build::BuildTime,
+    using Version = sst::plugininfra::VersionInformation;
+    g.drawText(std::string("Version: ") + Version::project_version_and_hash +
+                   " Built: " + Version::build_date + " " + Version::build_time,
                r, juce::Justification::centred);
 }
 

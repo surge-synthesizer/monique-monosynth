@@ -102,20 +102,15 @@ class MoniqueAudioProcessor : public juce::AudioProcessor,
   private:
     // ==============================================================================
     /// AUTOMATION PARAMETERS
-    juce::Array<Parameter *> automateable_parameters;
     void init_automatable_parameters() noexcept;
+    juce::AudioProcessorParameter *get_host_parameter(const Parameter *param_,
+                                                      bool modulation_) const noexcept;
 
-    int getNumParameters() override;
-    bool isParameterAutomatable(int parameterIndex) const override;
-    float getParameter(int index_) override;
-    void setParameter(int index_, float value_) override;
-    const juce::String getParameterName(int index_) override;
-    const juce::String getParameterText(int index_) override;
-    juce::String getParameterLabel(int index) const override;
-    int getParameterNumSteps(int index_) override;
-    float getParameterDefaultValue(int index_) override;
-    bool isMetaParameter(int parameterIndex) const override;
+  public:
+    void begin_host_gesture(const Parameter *param_, bool modulation_) noexcept;
+    void end_host_gesture(const Parameter *param_, bool modulation_) noexcept;
 
+  private:
     void parameter_value_changed(Parameter *) noexcept override;
     void parameter_value_changed_always_notification(Parameter *) noexcept override;
     void parameter_value_on_load_changed(Parameter *) noexcept override;
