@@ -172,3 +172,32 @@ TEST_CASE("Saved state restores every parameter", "[state]")
                 Approx(source->getParameters()[i]->getValue()).margin(1e-4));
     }
 }
+
+// address sanitizer is what catches an effect outside its buffer
+TEST_CASE("Sample rate can drop with the effects on", "[engine]")
+{
+    auto plugin = make_plugin();
+    std::set<juce::String> effects{"CHR_2_modulation", "SD_2_delay", "SD_2_delay_reflexion",
+                                   "VERB_2_dry-wet", "SD_2_effect_bypass"};
+    for (auto *param : plugin->getParameters())
+    {
+        const auto id =
+            dynamic_cast<juce::HostedAudioProcessorParameter *>(param)->getParameterID();
+        if (effects.erase(id))
+        {
+            param->setValue(0.8f);
+        }
+    }
+    REQUIRE(effects.empty());
+
+    for (const double rate : {192000.0, 22050.0, 96000.0, 44100.0})
+    {
+        INFO("sample rate " << rate);
+        plugin->setPlayConfigDetails(0, 2, rate, block_size);
+        plugin->prepareToPlay(rate, block_size);
+        const float peak = render_note(*plugin, 40);
+        REQUIRE(std::isfinite(peak));
+        REQUIRE(peak > 1e-4f);
+        REQUIRE(peak < 4.f);
+    }
+}

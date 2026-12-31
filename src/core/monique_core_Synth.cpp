@@ -4282,6 +4282,7 @@ class mono_Chorus : public RuntimeListener
         buffer_size = sample_rate / 82.41;
         data_buffer.setSize(buffer_size, false);
         data_buffer.clear();
+        index = 0;
 
         current_left_buffer = data_buffer.getWritePointer(LEFT);
         current_right_buffer = data_buffer.getWritePointer(RIGHT);
