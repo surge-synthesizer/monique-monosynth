@@ -289,6 +289,35 @@ TEST_CASE("Renaming a factory sound makes a user copy", "[paths]")
     REQUIRE(monique.count_programs() == 104 + 39 + 1);
 }
 
+TEST_CASE("A name in use never overwrites the other sound", "[paths]")
+{
+    CleanUserFolder clean;
+    Monique monique;
+    const auto bank = monique_paths::user_folder().getChildFile("Patches/A");
+    const auto other = bank.getChildFile("OTHER.mlprog");
+
+    monique.select("BASS 1");
+    REQUIRE(monique.data->create_new("OTHER"));
+    const auto before = other.loadFileAsString();
+    REQUIRE(before.isNotEmpty());
+
+    SECTION("when renaming")
+    {
+        REQUIRE(monique.data->create_new("MINE"));
+        REQUIRE(monique.data->rename("OTHER"));
+        REQUIRE_FALSE(bank.getChildFile("MINE.mlprog").exists());
+    }
+    SECTION("when creating") { REQUIRE(monique.data->create_new("OTHER")); }
+
+    REQUIRE(monique.data->get_current_program_name_abs() == "OTHER - 1");
+    REQUIRE(monique.data->alternative_program_name == "OTHER - 1");
+
+    monique.data->volume.set_value(0.123f);
+    REQUIRE(monique.data->replace());
+    REQUIRE(other.loadFileAsString() == before);
+    REQUIRE(bank.getChildFile("OTHER - 1.mlprog").loadFileAsString() != before);
+}
+
 TEST_CASE("Deleted files go to the trash", "[paths][delete]")
 {
     CleanUserFolder clean;

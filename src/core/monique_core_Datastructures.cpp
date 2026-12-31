@@ -3188,8 +3188,9 @@ bool MoniqueSynthData::create_new(const juce::String &new_name_) noexcept
     {
         refresh_banks_and_programms(*this);
         current_program = program_names_per_bank.getReference(current_bank).indexOf(name_to_use);
+        calc_current_program_abs();
 
-        create_internal_backup(new_name_, banks[current_bank]);
+        create_internal_backup(name_to_use, banks[current_bank]);
     }
 
     return success;
@@ -3217,9 +3218,10 @@ bool MoniqueSynthData::rename(const juce::String &new_name_) noexcept
     if (success)
     {
         refresh_banks_and_programms(*this);
-        current_program = program_names_per_bank.getReference(current_bank).indexOf(new_name_);
+        current_program = program_names_per_bank.getReference(current_bank).indexOf(name);
+        calc_current_program_abs();
 
-        create_internal_backup(new_name_, banks[current_bank]);
+        create_internal_backup(name, banks[current_bank]);
     }
 
     return success;
