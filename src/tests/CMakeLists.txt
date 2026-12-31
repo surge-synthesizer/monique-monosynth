@@ -5,6 +5,7 @@ target_sources(monique-tests PRIVATE
     main.cpp
     paths.cpp
     plugin.cpp
+    text.cpp
     visuals.cpp
     ${MONIQUE_SOURCES}
 )

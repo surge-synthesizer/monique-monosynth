@@ -18,6 +18,8 @@
 #ifndef MONO_PARAMETER_H_INCLUDED
 #define MONO_PARAMETER_H_INCLUDED
 
+#include <cmath>
+
 #include "App.h"
 
 // ==============================================================================
@@ -984,13 +986,29 @@ static inline float get_percent_value(const Parameter *param_) noexcept
 }
 
 //==============================================================================
-static inline void set_percent_value(Parameter *param_, float value_in_percent_) noexcept
+// the value the engine really uses at this position
+static inline float value_at_percent(const Parameter *param_, float value_in_percent_) noexcept
 {
     const ParameterInfo &info = param_->get_info();
     const float min = info.min_value;
     const float max = info.max_value;
+    const float value = (max - min) * value_in_percent_ + min;
 
-    param_->set_value((max - min) * value_in_percent_ + min);
+    if (info.type == IS_BOOL)
+    {
+        return bool(value);
+    }
+    if (info.type == IS_INT)
+    {
+        // a position is rarely exact, and just below a whole number is still that number
+        const float nearest = std::round(value);
+        return std::abs(value - nearest) < 0.01f ? nearest : std::trunc(value);
+    }
+    return snap_to_min(snap_to_max(snap_to_zero(value), max), min);
+}
+static inline void set_percent_value(Parameter *param_, float value_in_percent_) noexcept
+{
+    param_->set_value(value_at_percent(param_, value_in_percent_));
 }
 static inline void set_percent_value_without_notification(Parameter *param_,
                                                           float value_in_percent_) noexcept
