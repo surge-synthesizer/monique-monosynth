@@ -31,12 +31,6 @@ juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter();
 
 namespace
 {
-// the editor can't open without a screen, see issue 153
-bool has_display()
-{
-    return juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr;
-}
-
 struct Editor
 {
     std::unique_ptr<juce::AudioProcessor> plugin{createPluginFilter()};
@@ -83,12 +77,6 @@ const juce::String setup = "Open/Close the setup.";
 // address sanitizer is what catches a popup touching a closed panel
 TEST_CASE("Popups can outlive the panels they watch", "[editor]")
 {
-    if (!has_display())
-    {
-        WARN("no display, so not tested");
-        return;
-    }
-
     Editor e;
 
     SECTION("envelope popup over the morph editor")
@@ -132,5 +120,26 @@ TEST_CASE("Popups can outlive the panels they watch", "[editor]")
         e.click(morph);
         REQUIRE(e.window.env_popup);
         REQUIRE(e.window.mfo_popup);
+    }
+}
+
+// linux ci has no display, so this covers both cases
+TEST_CASE("Editor opens with or without a display", "[editor]")
+{
+    Editor e;
+    REQUIRE(e.window.getWidth() > 0);
+    REQUIRE(e.window.getHeight() > 0);
+
+    auto &look = juce::LookAndFeel::getDefaultLookAndFeel();
+    REQUIRE(look.getAlertWindowButtonHeight() > 0);
+    REQUIRE(look.getAlertWindowMessageFont().getHeight() > 0);
+    REQUIRE(look.getAlertWindowFont().getHeight() > 0);
+
+    if (!juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+    {
+        const float scale = e.data->ui_scale_factor.get_value();
+        REQUIRE(e.window.getWidth() == int(e.window.original_w * scale));
+        REQUIRE(e.window.getHeight() == int(e.window.original_h * scale));
+        REQUIRE(look.getAlertWindowButtonHeight() == 30);
     }
 }

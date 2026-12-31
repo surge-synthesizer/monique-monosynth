@@ -1330,13 +1330,18 @@ void resize_component_to_host_display(juce::Component &component,
                                       const juce::Rectangle<float> &original_bounds,
                                       float wanted_scale)
 {
-    const auto host_display = get_host_display(component);
-    const auto &user_area = host_display->userArea;
-
     auto height = original_bounds.getHeight() * wanted_scale;
     auto width = original_bounds.getWidth() * wanted_scale;
 
-    const auto host_height = host_display->userArea.getHeight();
+    const auto host_display = get_host_display(component);
+    if (!host_display)
+    {
+        component.setSize(width, height);
+        return;
+    }
+
+    const auto &user_area = host_display->userArea;
+    const auto host_height = user_area.getHeight();
     const auto host_width = user_area.getWidth();
     if (host_height < height)
     {
