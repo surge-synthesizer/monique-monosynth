@@ -1212,6 +1212,12 @@ juce::Font UiLookAndFeel::getLabelFont(juce::Label &label) { return defaultFont;
 
 void UiLookAndFeel::drawLabel(juce::Graphics &g, juce::Label &label)
 {
+    // only there for screen readers
+    if (dynamic_cast<juce::AlertWindow *>(label.getParentComponent()))
+    {
+        return;
+    }
+
     SectionTheme &theme = colours.get_theme(static_cast<COLOUR_THEMES>(int(
         label.getProperties().getWithDefault(VAR_INDEX_COLOUR_THEME, COLOUR_THEMES::ARP_THEME))));
     const bool is_inverted =
