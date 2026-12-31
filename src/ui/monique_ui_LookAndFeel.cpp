@@ -887,25 +887,23 @@ int UiLookAndFeel::getAlertBoxWindowFlags()
     return juce::ComponentPeer::windowAppearsOnTaskbar | juce::ComponentPeer::windowHasDropShadow;
 }
 
-int UiLookAndFeel::getAlertWindowButtonHeight()
+// alerts are drawn for a screen 900 high
+static float get_alert_scale()
 {
-    return int(
-        1.f / 900 *
-        juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea.getHeight() * 30);
+    const auto *display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+    return display ? 1.f / 900 * display->userArea.getHeight() : 1.f;
 }
+
+int UiLookAndFeel::getAlertWindowButtonHeight() { return int(get_alert_scale() * 30); }
 
 juce::Font UiLookAndFeel::getAlertWindowMessageFont()
 {
-    return defaultFont.withHeight(
-        1.f / 900 *
-        juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea.getHeight() * 20);
+    return defaultFont.withHeight(get_alert_scale() * 20);
 }
 
 juce::Font UiLookAndFeel::getAlertWindowFont()
 {
-    return defaultFont.withHeight((
-        1.f / 900 *
-        juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea.getHeight() * 17));
+    return defaultFont.withHeight(get_alert_scale() * 17);
 }
 
 //==============================================================================
