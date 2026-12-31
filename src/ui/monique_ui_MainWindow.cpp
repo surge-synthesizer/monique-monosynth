@@ -3103,7 +3103,8 @@ Monique_Ui_Mainwindow::Monique_Ui_Mainwindow(Monique_Ui_Refresher *ui_refresher_
     label_fm->setColour(juce::TextEditor::textColourId, juce::Colour(0xffff3b00));
     label_fm->setColour(juce::TextEditor::backgroundColourId, juce::Colour(0x00000000));
 
-    volume_master_meter = std::make_unique<Monique_Ui_SegmentedMeter>(ui_refresher);
+    volume_master_meter =
+        std::make_unique<Monique_Ui_SegmentedMeter>(ui_refresher, audio_processor->peak_feed);
     addAndMakeVisible(*volume_master_meter);
 
     button_open_config2 = std::make_unique<juce::TextButton>(juce::String());
@@ -4490,8 +4491,6 @@ Monique_Ui_Mainwindow::Monique_Ui_Mainwindow(Monique_Ui_Refresher *ui_refresher_
     // resizer->setTooltip("Global shortcut: CTRL + or CTRL -");
 
     // setVisible(true);
-    audio_processor->set_peak_meter(volume_master_meter.get());
-
     keyboard->setLowestVisibleKey(24);
     keyboard->setAvailableRange(12, 60 + 24);
 
@@ -4527,7 +4526,6 @@ Monique_Ui_Mainwindow::~Monique_Ui_Mainwindow()
     ui_refresher->editor = nullptr;
     if (amp_painter)
     {
-        audio_processor->amp_painter = nullptr;
         delete amp_painter;
         amp_painter = nullptr;
     }
@@ -4544,8 +4542,6 @@ Monique_Ui_Mainwindow::~Monique_Ui_Mainwindow()
     vers_info = nullptr;
     popup = nullptr;
     playback = nullptr;
-
-    audio_processor->clear_peak_meter();
 
     filter_type_bg_button_5 = nullptr;
     filter_type_bg_button_4 = nullptr;
@@ -6025,7 +6021,6 @@ void Monique_Ui_Mainwindow::buttonClicked(juce::Button *buttonThatWasClicked)
     {
         if (amp_painter)
         {
-            audio_processor->amp_painter = nullptr;
             removeChildComponent(amp_painter);
             delete amp_painter;
             amp_painter = nullptr;
@@ -6041,8 +6036,6 @@ void Monique_Ui_Mainwindow::buttonClicked(juce::Button *buttonThatWasClicked)
             addChildComponent(amp_painter);
             resize_subeditors();
             amp_painter->setVisible(true);
-
-            audio_processor->amp_painter = amp_painter;
 
             synth_data->is_osci_open = true;
         }
@@ -6836,7 +6829,6 @@ void Monique_Ui_Mainwindow::close_all_subeditors()
 
     if (amp_painter)
     {
-        audio_processor->amp_painter = nullptr;
         delete amp_painter;
         amp_painter = nullptr;
     }

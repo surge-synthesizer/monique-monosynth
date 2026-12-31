@@ -19,8 +19,7 @@
 
 #include "monique_core_Datastructures.h"
 #include "monique_core_Processor.h"
-#include "ui/monique_ui_AmpPainter.h"
-#include "ui/monique_ui_SegmentedMeter.h"
+#include "monique_core_Visuals.h"
 
 #include <memory>
 
@@ -3597,12 +3596,9 @@ class FilterProcessor
             }
 
             // VISUALIZE
-            if (Monique_Ui_AmpPainter *const amp_painter = synth_data->audio_processor->amp_painter)
-            {
-                amp_painter->add_filter_env(id, amp_mix, num_samples);
-                amp_painter->add_filter(id, right_output_buffer, left_and_input_output_buffer,
-                                        num_samples);
-            }
+            ScopeFeed &scope = synth_data->audio_processor->scope_feed;
+            scope.add(ScopeFeed::FILTER_ENV_1 + id, amp_mix);
+            scope.add(ScopeFeed::FILTER_1 + id, right_output_buffer, left_and_input_output_buffer);
         }
 #ifdef POLY
         else // NOTE just a reduced copy of the function before
@@ -3628,12 +3624,10 @@ class FilterProcessor
             }
 
             // VISUALIZE
-            if (Monique_Ui_AmpPainter *const amp_painter = synth_data->audio_processor->amp_painter)
-            {
-                amp_painter->add_filter_env(id, amp_mix, num_samples);
-                amp_painter->add_filter(id, left_and_input_output_buffer,
-                                        left_and_input_output_buffer, num_samples);
-            }
+            ScopeFeed &scope = synth_data->audio_processor->scope_feed;
+            scope.add(ScopeFeed::FILTER_ENV_1 + id, amp_mix);
+            scope.add(ScopeFeed::FILTER_1 + id, left_and_input_output_buffer,
+                      left_and_input_output_buffer);
         }
 #endif
 
@@ -4073,11 +4067,8 @@ class EQProcessorStereo
             right_processor->process(
                 data_buffer->filter_stereo_output_samples.getWritePointer(RIGHT), num_samples_);
 
-        if (Monique_Ui_AmpPainter *const amp_painter = synth_data->audio_processor->amp_painter)
-        {
-            amp_painter->add_eq(data_buffer->filter_stereo_output_samples.getWritePointer(LEFT),
-                                num_samples_);
-        }
+        synth_data->audio_processor->scope_feed.add(
+            ScopeFeed::EQ, data_buffer->filter_stereo_output_samples.getReadPointer(LEFT));
     }
 
   public:
@@ -5303,11 +5294,7 @@ class FXProcessor
                     }
 
                     // VISUALIZE BEFORE FONAL OUT
-                    if (Monique_Ui_SegmentedMeter *meter = synth_data->audio_processor->peak_meter)
-                    {
-                        juce::ScopedLock locked(synth_data->audio_processor->peak_meter_lock);
-                        meter->process(left_out_buffer, num_samples_);
-                    }
+                    synth_data->audio_processor->peak_feed.add(left_out_buffer, num_samples_);
                     if (is_stereo)
                     {
                         for (int sid = 0; sid != num_samples_; ++sid)
@@ -5325,13 +5312,9 @@ class FXProcessor
                     }
 
                     // VISUALIZE
-                    if (Monique_Ui_AmpPainter *amp_painter =
-                            synth_data->audio_processor->amp_painter)
-                    {
-                        amp_painter->add_out(left_out_buffer, right_out_buffer, num_samples_);
-                        amp_painter->add_out_env(data_buffer->final_env.getReadPointer(),
-                                                 num_samples_);
-                    }
+                    ScopeFeed &scope = synth_data->audio_processor->scope_feed;
+                    scope.add(ScopeFeed::OUT, left_out_buffer, right_out_buffer);
+                    scope.add(ScopeFeed::OUT_ENV, data_buffer->final_env.getReadPointer());
                 }
             }
         }
@@ -5448,11 +5431,7 @@ class FXProcessor
                     }
 
                     // VISUALIZE BEFORE FONAL OUT
-                    if (Monique_Ui_SegmentedMeter *meter = synth_data->audio_processor->peak_meter)
-                    {
-                        juce::ScopedLock locked(synth_data->audio_processor->peak_meter_lock);
-                        meter->process(left_out_buffer, num_samples_);
-                    }
+                    synth_data->audio_processor->peak_feed.add(left_out_buffer, num_samples_);
                     {
                         for (int sid = 0; sid != num_samples_; ++sid)
                         {
@@ -5462,13 +5441,9 @@ class FXProcessor
                     }
 
                     // VISUALIZE
-                    if (Monique_Ui_AmpPainter *amp_painter =
-                            synth_data->audio_processor->amp_painter)
-                    {
-                        amp_painter->add_out(left_out_buffer, right_out_buffer, num_samples_);
-                        amp_painter->add_out_env(data_buffer->final_env.getReadPointer(),
-                                                 num_samples_);
-                    }
+                    ScopeFeed &scope = synth_data->audio_processor->scope_feed;
+                    scope.add(ScopeFeed::OUT, left_out_buffer, right_out_buffer);
+                    scope.add(ScopeFeed::OUT_ENV, data_buffer->final_env.getReadPointer());
                 }
             }
         }
@@ -6808,7 +6783,7 @@ void MoniqueSynthesiserVoice::release_if_inactive() noexcept
     }
 
     if (fx_processor->final_env->get_current_stage() == END_ENV &&
-        !synth_data->audio_processor->amp_painter)
+        !synth_data->audio_processor->scope_feed.is_open())
     {
         bool has_steps_enabled = false;
         for (int i = 0; i != SUM_ENV_ARP_STEPS; ++i)
@@ -7255,8 +7230,6 @@ void MoniqueSynthesiserVoice::render_block(juce::AudioSampleBuffer &output_buffe
                                            int step_number_, int absolute_step_number_,
                                            int start_sample_, int num_samples_) noexcept
 {
-    const bool render_anything = current_note != -1 || synth_data->audio_processor->amp_painter;
-
     const int num_samples = num_samples_;
     if (num_samples == 0)
     {
@@ -7268,10 +7241,9 @@ void MoniqueSynthesiserVoice::render_block(juce::AudioSampleBuffer &output_buffe
         current_step = step_number_;
     }
 
-    if (Monique_Ui_AmpPainter *amp_painter = synth_data->audio_processor->amp_painter)
-    {
-        amp_painter->calc_new_cycle();
-    }
+    ScopeFeed &scope = synth_data->audio_processor->scope_feed;
+    const bool is_scope_recording = scope.begin_block(num_samples);
+    const bool render_anything = current_note != -1 || is_scope_recording;
 
     // CHECK POSSIBLE BYPASS
     bool must_process = !bypass_smoother.is_up_to_date() || render_anything;
@@ -7766,13 +7738,11 @@ void MoniqueSynthesiserVoice::render_block(juce::AudioSampleBuffer &output_buffe
     }
 
     // VISUALIZE
-    if (Monique_Ui_AmpPainter *amp_painter = synth_data->audio_processor->amp_painter)
-    {
-        amp_painter->add_master_osc(data_buffer->osc_samples.getReadPointer(0),
-                                    data_buffer->osc_switchs.getReadPointer(0), num_samples_);
-        amp_painter->add_osc(1, data_buffer->osc_samples.getReadPointer(1), num_samples_);
-        amp_painter->add_osc(2, data_buffer->osc_samples.getReadPointer(2), num_samples_);
-    }
+    scope.add(ScopeFeed::OSC_1, data_buffer->osc_samples.getReadPointer(0));
+    scope.add(ScopeFeed::OSC_1_CYCLE, data_buffer->osc_switchs.getReadPointer(0));
+    scope.add(ScopeFeed::OSC_2, data_buffer->osc_samples.getReadPointer(1));
+    scope.add(ScopeFeed::OSC_3, data_buffer->osc_samples.getReadPointer(2));
+    scope.end_block();
 
     // UI INFORMATION
     for (int i = 0; i != SUM_OSCS; ++i)

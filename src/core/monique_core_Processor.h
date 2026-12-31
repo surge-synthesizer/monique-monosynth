@@ -19,18 +19,17 @@
 #define PLUGINPROCESSOR_H_INCLUDED
 
 #include "App.h"
+#include "monique_core_Visuals.h"
 #include "mono_AudioDeviceManager.h"
 
 #include <unordered_map>
 
 class MIDIControlHandler;
 struct MoniqueSynthData;
-class Monique_Ui_SegmentedMeter;
 class Monique_Ui_Refresher;
 class MoniqueSynthesiserVoice;
 class ClockSmoothBuffer;
 class MoniqueSynthesizer;
-class Monique_Ui_AmpPainter;
 class Monique_Ui_Mainwindow;
 
 class MoniqueAudioProcessor : public juce::AudioProcessor,
@@ -58,12 +57,8 @@ class MoniqueAudioProcessor : public juce::AudioProcessor,
     // ==============================================================================
     // UI
   public:
-    Monique_Ui_SegmentedMeter *peak_meter;
-    juce::CriticalSection peak_meter_lock;
-
-  public:
-    void set_peak_meter(Monique_Ui_SegmentedMeter *peak_meter_) noexcept;
-    void clear_peak_meter() noexcept;
+    PeakFeed peak_feed;
+    ScopeFeed scope_feed;
 
   private:
     // ==============================================================================
@@ -168,7 +163,6 @@ class MoniqueAudioProcessor : public juce::AudioProcessor,
     std::unique_ptr<Monique_Ui_Refresher> ui_refresher;
     std::unique_ptr<DataBuffer> data_buffer;
     std::unique_ptr<RuntimeInfo> info;
-    Monique_Ui_AmpPainter *amp_painter;
 
     // keeps the shared data singleton alive
     std::shared_ptr<Status> scoped_shared_global_settings;

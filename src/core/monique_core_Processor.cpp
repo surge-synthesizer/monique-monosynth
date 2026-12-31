@@ -20,11 +20,9 @@
 #include "monique_core_Datastructures.h"
 #include "monique_core_HostParameters.h"
 #include "monique_core_Synth.h"
-#include "ui/monique_ui_AmpPainter.h"
 #include "ui/monique_ui_LookAndFeel.h"
 #include "ui/monique_ui_MainWindow.h"
 #include "ui/monique_ui_Refresher.h"
-#include "ui/monique_ui_SegmentedMeter.h"
 #include <sst/plugininfra/version_information.h>
 
 #include <memory>
@@ -171,8 +169,8 @@ static void order_and_name_parameters(juce::Array<Parameter *> &params_)
 
 COLD MoniqueAudioProcessor::MoniqueAudioProcessor() noexcept
     : mono_AudioDeviceManager(new RuntimeNotifyer()), stored_note(-1), stored_velocity(0),
-      peak_meter(nullptr), force_sample_rate_update(true), sampleReader(nullptr), samplePosition(0),
-      lastBlockTime(0), restore_time(-1), amp_painter(nullptr),
+      force_sample_rate_update(true), sampleReader(nullptr), samplePosition(0), lastBlockTime(0),
+      restore_time(-1),
       AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
     scoped_shared_global_settings = get_shared_status();
@@ -306,20 +304,6 @@ COLD MoniqueAudioProcessor::~MoniqueAudioProcessor() noexcept
     ui_look_and_feel = nullptr;
     data_buffer = nullptr;
     info = nullptr;
-}
-
-//==============================================================================
-//==============================================================================
-//==============================================================================
-void MoniqueAudioProcessor::set_peak_meter(Monique_Ui_SegmentedMeter *peak_meter_) noexcept
-{
-    juce::ScopedLock locked(peak_meter_lock);
-    peak_meter = peak_meter_;
-}
-void MoniqueAudioProcessor::clear_peak_meter() noexcept
-{
-    juce::ScopedLock locked(peak_meter_lock);
-    peak_meter = nullptr;
 }
 
 //==============================================================================
@@ -659,11 +643,7 @@ void MoniqueAudioProcessor::process(juce::AudioSampleBuffer &buffer_,
                 const bool is_playing = current_pos_info.isPlaying;
                 if (was_playing && !is_playing)
                 {
-                    if (Monique_Ui_AmpPainter *amp_painter =
-                            synth_data->audio_processor->amp_painter)
-                    {
-                        amp_painter->clear_and_keep_minimum();
-                    }
+                    scope_feed.clear();
                 }
                 else if (!was_playing && is_playing)
                 {
