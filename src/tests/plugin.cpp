@@ -24,6 +24,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "core/monique_core_Datastructures.h"
+#include "core/monique_core_Processor.h"
 #include "host_parameters_1_3.h"
 
 juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter();
@@ -57,18 +59,14 @@ std::unique_ptr<juce::AudioProcessor> make_plugin()
     return plugin;
 }
 
-float render_note(juce::AudioProcessor &plugin, int blocks)
+float render(juce::AudioProcessor &plugin, int blocks, juce::MidiBuffer midi = {})
 {
     juce::AudioBuffer<float> buffer(2, block_size);
     float peak = 0;
     for (int i = 0; i < blocks; ++i)
     {
-        juce::MidiBuffer midi;
-        if (i == 0)
-        {
-            midi.addEvent(juce::MidiMessage::noteOn(1, 48, 0.8f), 0);
-        }
         plugin.processBlock(buffer, midi);
+        midi.clear();
         for (int channel = 0; channel < 2; ++channel)
         {
             for (int s = 0; s < block_size; ++s)
@@ -83,6 +81,20 @@ float render_note(juce::AudioProcessor &plugin, int blocks)
         }
     }
     return peak;
+}
+
+float render_note(juce::AudioProcessor &plugin, int blocks)
+{
+    juce::MidiBuffer midi;
+    midi.addEvent(juce::MidiMessage::noteOn(1, 48, 0.8f), 0);
+    return render(plugin, blocks, midi);
+}
+
+void release_note(juce::AudioProcessor &plugin)
+{
+    juce::MidiBuffer midi;
+    midi.addEvent(juce::MidiMessage::noteOff(1, 48), 0);
+    render(plugin, 1, midi);
 }
 } // namespace
 
@@ -200,4 +212,46 @@ TEST_CASE("Sample rate can drop with the effects on", "[engine]")
         REQUIRE(peak > 1e-4f);
         REQUIRE(peak < 4.f);
     }
+}
+
+TEST_CASE("Turning the sequencer off ends its note", "[engine]")
+{
+    auto plugin = make_plugin();
+    auto &data = *dynamic_cast<MoniqueAudioProcessor &>(*plugin).get_synth_data();
+    // holds its level for as long as the key is down
+    plugin->setCurrentProgram(0);
+    auto &arp = *data.arp_sequencer_data;
+    arp.is_on = true;
+    arp.is_sequencer = true;
+    arp.connect = GENERATE(false, true);
+    data.keep_arp_always_on = false;
+    data.keep_arp_always_off = false;
+    for (int i = 0; i != SUM_ENV_ARP_STEPS; ++i)
+    {
+        arp.step[i] = true;
+    }
+    INFO("steps bound " << bool(arp.connect));
+    render_note(*plugin, 40);
+
+    SECTION("after the key is up, with the arp button")
+    {
+        release_note(*plugin);
+        REQUIRE(render(*plugin, 40) > 1e-2f);
+        arp.is_on = false;
+    }
+    SECTION("after the key is up, with always off")
+    {
+        release_note(*plugin);
+        REQUIRE(render(*plugin, 40) > 1e-2f);
+        data.keep_arp_always_off = true;
+    }
+    SECTION("but not while the key is still down")
+    {
+        arp.is_on = false;
+        render(*plugin, 400);
+        REQUIRE(render(*plugin, 40) > 1e-2f);
+        release_note(*plugin);
+    }
+    render(*plugin, 400);
+    REQUIRE(render(*plugin, 40) < 1e-4f);
 }

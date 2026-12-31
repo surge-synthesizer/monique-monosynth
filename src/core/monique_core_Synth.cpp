@@ -6574,6 +6574,10 @@ void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float veloci
     }
 }
 
+int MoniqueSynthesiserVoice::note_down_store_size() const noexcept
+{
+    return reinterpret_cast<const MoniqueSynthesizer::NoteDownStore *>(note_down_store)->size();
+}
 void MoniqueSynthesiserVoice::stop_arp_controlled(bool force)
 {
     MoniqueSynthesizer::NoteDownStore *tmp_note_down_store =
@@ -6901,7 +6905,9 @@ void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_bu
         if (is_a_step && an_arp_note_is_already_running &&
             (!connect || !is_arp_on || !is_step_enabled))
         {
-            stop_arp_controlled();
+            // once the arp is off only a held key keeps the note
+            const bool force = !is_arp_on && note_down_store_size() == 0;
+            stop_arp_controlled(force);
             an_arp_note_is_already_running = false;
         }
 
