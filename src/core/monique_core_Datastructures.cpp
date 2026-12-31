@@ -18,6 +18,7 @@
 #include "monique_core_Datastructures.h"
 
 #include "monique_core_Parameters.h"
+#include "monique_core_ParamText.h"
 #include "monique_core_Paths.h"
 #include "monique_core_Processor.h"
 #include "monique_core_Synth.h"
@@ -1781,6 +1782,8 @@ COLD MoniqueSynthData::MoniqueSynthData(DATA_TYPES data_type, UiLookAndFeel *loo
         automateable_parameters.removeFirstMatchingValue(&shift);
         automateable_parameters.insert(automateable_parameters.indexOf(&this->delay_record_size),
                                        &shift);
+
+        monique_param_text::describe_parameters(*this);
 
         morhp_switch_states[0].register_listener(this);
         morhp_switch_states[1].register_listener(this);

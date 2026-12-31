@@ -131,6 +131,7 @@ juce_add_plugin(MoniqueMonosynth
 set(MONIQUE_SOURCES
     ${CMAKE_SOURCE_DIR}/src/core/monique_core_Datastructures.cpp
     ${CMAKE_SOURCE_DIR}/src/core/monique_core_Parameters.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/monique_core_ParamText.cpp
     ${CMAKE_SOURCE_DIR}/src/core/monique_core_Paths.cpp
     ${CMAKE_SOURCE_DIR}/src/core/monique_core_Processor.cpp
     ${CMAKE_SOURCE_DIR}/src/core/monique_core_Synth.cpp
@@ -180,6 +181,10 @@ target_link_libraries(monique-deps INTERFACE
 
     version_information
 
+    fmt
+    simde
+    sst-cpputils
+    sst-basic-blocks
     sst-plugininfra::filesystem
     sst-plugininfra
 )

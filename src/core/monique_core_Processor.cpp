@@ -19,6 +19,7 @@
 
 #include "monique_core_Datastructures.h"
 #include "monique_core_HostParameters.h"
+#include "monique_core_ParamText.h"
 #include "monique_core_Synth.h"
 #include "ui/monique_ui_LookAndFeel.h"
 #include "ui/monique_ui_MainWindow.h"
@@ -798,7 +799,8 @@ struct MoniqueHostParameter : juce::HostedAudioProcessorParameter
         return (is_modulation ? name + "_MOD" : name).substring(0, max_length_);
     }
 
-    juce::String getLabel() const override { return is_modulation ? "%" : ""; }
+    // clap ignores the label, so the text has the unit
+    juce::String getLabel() const override { return {}; }
 
     int getNumSteps() const override { return is_modulation ? 1000 * 2 : get_num_steps(param); }
 
@@ -816,25 +818,26 @@ struct MoniqueHostParameter : juce::HostedAudioProcessorParameter
 
     juce::String getText(float percent_, int) const override
     {
-        if (is_modulation)
-        {
-            return juce::String(round01((percent_ * 2 - 1) * 100));
-        }
-        const ParameterInfo &info = param->get_info();
-        return juce::String(
-            round001(info.min_value + (info.max_value - info.min_value) * percent_));
+        return is_modulation
+                   ? monique_param_text::modulation_to_text(percent_ * 2 - 1)
+                   : monique_param_text::to_text(*param, value_at_percent(param, percent_));
     }
 
     float getValueForText(const juce::String &text_) const override
     {
-        const float value = text_.getFloatValue();
+        const auto value = is_modulation ? monique_param_text::modulation_from_text(text_)
+                                         : monique_param_text::from_text(*param, text_);
+        if (!value)
+        {
+            // text that makes no sense changes nothing
+            return getValue();
+        }
         if (is_modulation)
         {
-            return juce::jlimit(0.0f, 1.0f, (value / 100 + 1) * 0.5f);
+            return (1.0f + *value) * 0.5f;
         }
         const ParameterInfo &info = param->get_info();
-        return juce::jlimit(0.0f, 1.0f,
-                            (value - info.min_value) / (info.max_value - info.min_value));
+        return (*value - info.min_value) / (info.max_value - info.min_value);
     }
 };
 
