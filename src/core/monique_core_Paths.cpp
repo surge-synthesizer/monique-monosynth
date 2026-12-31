@@ -48,6 +48,10 @@ juce::File no_home_folder(const char *why)
 }
 } // namespace
 
+bool (*monique_paths::move_to_trash)(const juce::File &) = [](const juce::File &file) {
+    return file.moveToTrash();
+};
+
 juce::File monique_paths::user_folder()
 {
     const auto override_folder =

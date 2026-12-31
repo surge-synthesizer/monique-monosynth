@@ -223,6 +223,20 @@ void Monique_Ui_GlobalSettings::update_colour_presets()
     }
 }
 
+bool Monique_Ui_GlobalSettings::remove_theme(const juce::String &name_)
+{
+    block_colour_update = true;
+    const bool success = synth_data->remove_theme(name_);
+    if (success)
+    {
+        colour_selector->setCurrentColour(*current_edited_colour);
+        get_editor()->repaint();
+    }
+    block_colour_update = false;
+    update_colour_presets();
+    return success;
+}
+
 //==============================================================================
 Monique_Ui_GlobalSettings::Monique_Ui_GlobalSettings(Monique_Ui_Refresher *ui_refresher_,
                                                      Monique_Ui_Mainwindow *parent_)
@@ -1210,10 +1224,12 @@ void Monique_Ui_GlobalSettings::buttonClicked(juce::Button *buttonThatWasClicked
     }
     else if (buttonThatWasClicked == button_remove_preset.get())
     {
-        if (synth_data->remove_theme(combo_theme->getText()))
-        {
-            update_colour_presets();
-        }
+        const juce::String name = synth_data->get_current_theme();
+        juce::Component::SafePointer<Monique_Ui_GlobalSettings> settings(this);
+        get_editor()->ask_to_delete("theme", name, get_theme_path(name), [settings, name] {
+            // closing the setup cancels
+            return settings == nullptr || settings->remove_theme(name);
+        });
     }
     else if (buttonThatWasClicked == toggle_for_all.get())
     {

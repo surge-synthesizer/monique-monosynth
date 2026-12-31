@@ -96,6 +96,7 @@ class Monique_Ui_GlobalSettings : public juce::Component,
 
     //==============================================================================
     void update_colour_presets();
+    bool remove_theme(const juce::String &name_);
 
     void paint(juce::Graphics &g) override;
     void resized() override;

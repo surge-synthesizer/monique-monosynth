@@ -46,6 +46,12 @@ enum DATA_TYPES
 };
 
 //==============================================================================
+// below the user or factory folder
+juce::String get_program_path(const juce::String &bank_name_,
+                              const juce::String &program_name_) noexcept;
+juce::String get_theme_path(const juce::String &name_) noexcept;
+
+//==============================================================================
 enum WAVE_TYPES
 {
     SINE,
@@ -1689,7 +1695,7 @@ struct MoniqueSynthData : ParameterListener
     bool create_new(const juce::String &new_name_) noexcept;
     bool rename(const juce::String &new_name_) noexcept;
     bool replace() noexcept;
-    bool remove() noexcept;
+    bool remove(const juce::String &bank_name_, const juce::String &program_name_) noexcept;
 
     bool load(bool load_morph_groups = true, bool ignore_warnings_ = false) noexcept;
     bool load_prev() noexcept;

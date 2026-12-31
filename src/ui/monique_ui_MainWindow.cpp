@@ -33,6 +33,7 @@
 #include "monique_ui_Playback.h"
 #include "monique_ui_SegmentedMeter.h"
 #include "monique_ui_SliderConfig.h"
+#include "core/monique_core_Paths.h"
 #include "core/monique_core_Processor.h"
 #include "core/monique_core_Synth.h"
 
@@ -92,6 +93,59 @@ class ButtonFlasher : public juce::Timer, juce::AsyncUpdater
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ButtonFlasher)
 };
+
+bool Monique_Ui_Mainwindow::ask_to_delete(const juce::String &kind_, const juce::String &name_,
+                                          const juce::String &relative_path_,
+                                          std::function<bool()> remove_)
+{
+    const bool has_user_file =
+        monique_paths::user_folder().getChildFile(relative_path_).existsAsFile();
+    const bool has_factory_file =
+        monique_paths::factory_folder().getChildFile(relative_path_).existsAsFile();
+    if (!has_user_file && !has_factory_file)
+    {
+        return false;
+    }
+
+    const auto options =
+        juce::MessageBoxOptions().withParentComponent(this).withAssociatedComponent(this);
+    if (!has_user_file)
+    {
+        message_box = juce::AlertWindow::showScopedAsync(
+            options.withIconType(juce::MessageBoxIconType::InfoIcon)
+                .withTitle("FACTORY " + kind_.toUpperCase())
+                .withMessage("'" + name_ + "' is a factory " + kind_ + ", so it can't be deleted.")
+                .withButton("OK"),
+            nullptr);
+        return true;
+    }
+
+    juce::String question = "Move '" + name_ + "' to the trash?";
+    if (has_factory_file)
+    {
+        question = "Move your version of '" + name_ + "' to the trash? The factory " + kind_ +
+                   " will be used again.";
+    }
+    message_box = juce::AlertWindow::showScopedAsync(
+        options.withIconType(juce::MessageBoxIconType::QuestionIcon)
+            .withTitle("DELETE " + kind_.toUpperCase() + "?")
+            .withMessage(question)
+            .withButton("YES")
+            .withButton("NO"),
+        [this, options, kind_, name_, remove_](int result) {
+            if (result == 1 && !remove_())
+            {
+                message_box = juce::AlertWindow::showScopedAsync(
+                    options.withIconType(juce::MessageBoxIconType::WarningIcon)
+                        .withTitle("NOT DELETED")
+                        .withMessage("The " + kind_ + " '" + name_ +
+                                     "' could not be moved to the trash.")
+                        .withButton("OK"),
+                    nullptr);
+            }
+        });
+    return true;
+}
 
 void Monique_Ui_Mainwindow::refresh() noexcept
 {
@@ -4465,6 +4519,7 @@ Monique_Ui_Mainwindow::~Monique_Ui_Mainwindow()
 
     juce::PopupMenu::dismissAllActiveMenus();
 
+    message_box.close();
     button_flasher = nullptr;
     clear_record_timer = nullptr;
 
@@ -6051,16 +6106,26 @@ void Monique_Ui_Mainwindow::buttonClicked(juce::Button *buttonThatWasClicked)
     else if (buttonThatWasClicked == button_programm_delete.get())
     {
         program_edit_type = EDIT_TYPES::REMOVE;
-        if (synth_data->remove())
-        {
-            show_programs_and_select(true);
+        const auto flash = [this](bool success) {
             button_flasher =
-                std::make_unique<ButtonFlasher>(this, button_programm_delete.get(), true);
+                std::make_unique<ButtonFlasher>(this, button_programm_delete.get(), success);
+        };
+        bool is_asking = false;
+        if (synth_data->get_current_program() != -1)
+        {
+            const juce::String bank = synth_data->get_banks()[synth_data->get_current_bank()];
+            const juce::String name = synth_data->get_current_program_name_abs();
+            is_asking = ask_to_delete("program", bank + ":" + name, get_program_path(bank, name),
+                                      [this, flash, bank, name] {
+                                          const bool success = synth_data->remove(bank, name);
+                                          show_programs_and_select(true);
+                                          flash(success);
+                                          return success;
+                                      });
         }
-        else
+        if (!is_asking)
         {
-            button_flasher =
-                std::make_unique<ButtonFlasher>(this, button_programm_delete.get(), false);
+            flash(false);
         }
     }
     else if (buttonThatWasClicked == filter_type_6_1.get())
