@@ -1109,7 +1109,7 @@ inline juce::StringRef ArpSequencerData::speed_multi_to_text(int speed_multi_) n
     case -11:
         return "/12";
     case 12:
-        return "x16";
+        return "x13";
     case -12:
         return "/13";
     case 13:

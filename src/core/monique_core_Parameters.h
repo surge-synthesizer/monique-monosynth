@@ -19,8 +19,14 @@
 #define MONO_PARAMETER_H_INCLUDED
 
 #include <cmath>
+#include <memory>
 
 #include "App.h"
+
+namespace sst::basic_blocks::params
+{
+struct ParamMetaData;
+}
 
 // ==============================================================================
 // ==============================================================================
@@ -407,6 +413,9 @@ class Parameter
     // MIFI
     // TODO OWN THREAD NOTIFICATION HANDLER E.G. FOR MIDI
     MIDIControl *const midi_control;
+
+    // how to show and read the value, see monique_param_text
+    std::unique_ptr<const sst::basic_blocks::params::ParamMetaData> pmd;
 
   public:
     // ==============================================================================

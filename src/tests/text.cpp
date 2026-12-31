@@ -233,3 +233,104 @@ TEST_CASE("Whole numbers survive a trip through the host", "[parameters]")
         }
     }
 }
+
+TEST_CASE("Every host parameter has metadata", "[parameters][text]")
+{
+    Plugin p;
+    for (const auto &slot : p.slots)
+    {
+        INFO(slot.host->getParameterID());
+        CHECK(slot.param->pmd != nullptr);
+        // clap never shows a label, so a unit there would be lost
+        CHECK(slot.host->getLabel().isEmpty());
+        for (const float position : positions)
+        {
+            CHECK(slot.host->getText(position, 128).isNotEmpty());
+        }
+    }
+}
+
+TEST_CASE("Typing the text shown gives the same value back", "[parameters][text]")
+{
+    Plugin p;
+    for (const auto &slot : p.slots)
+    {
+        const bool whole = !slot.is_modulation && slot.param->get_info().type != IS_FLOAT;
+        for (int i = 0; i <= 200; ++i)
+        {
+            slot.host->setValue(i / 200.f);
+            const float value = slot.natural();
+            const auto text = slot.host->getText(slot.host->getValue(), 128);
+            const float typed = slot.host->getValueForText(text);
+            slot.host->setValue(typed);
+            INFO(slot.host->getParameterID() << " " << value << " shows " << text);
+            CHECK(slot.host->getText(typed, 128) == text);
+            CHECK(typed == Approx(i / 200.f).margin(whole ? 1 : 0.0015));
+            // several popup slots are closed
+            if (whole && text != "Closed")
+            {
+                CHECK(slot.natural() == value);
+            }
+        }
+    }
+}
+
+TEST_CASE("Typing past the end of a range stops at the end", "[parameters][text]")
+{
+    Plugin p;
+    for (const auto &slot : p.slots)
+    {
+        auto *host = slot.host;
+        INFO(host->getParameterID());
+        host->setValue(0.5f);
+        const float before = host->getValue();
+        CHECK(host->getValueForText("nonsense") == before);
+        CHECK(host->getValueForText("") == before);
+
+        // a list of names has no end to stop at
+        const auto last = host->getText(1, 128);
+        const bool is_number = slot.is_modulation || slot.param->get_info().type == IS_FLOAT ||
+                               last.contains("semitones") || last.contains("octaves") ||
+                               last.contains("ms");
+        if (is_number)
+        {
+            CHECK(host->getValueForText("99999999") == 1.f);
+            CHECK(host->getValueForText("-99999999") == 0.f);
+        }
+    }
+}
+
+TEST_CASE("Hosts can type the ways people write values", "[parameters][text]")
+{
+    Plugin p;
+    const auto type = [&](const char *id, const char *text) {
+        for (const auto &slot : p.slots)
+        {
+            if (slot.host->getParameterID() == id)
+            {
+                slot.host->setValue(slot.host->getValueForText(text));
+                return slot.natural();
+            }
+        }
+        FAIL("no parameter " << id);
+        return 0.f;
+    };
+    CHECK(type("FLT_0_cutoff", "35") == 0);
+    CHECK(type("FLT_0_cutoff", "2653.3Hz") == Approx(0.5).margin(1e-4));
+    CHECK(type("ENV_100_decay", "off") == 0);
+    CHECK(type("ENV_100_retrigger", "OFF") == 1);
+    CHECK(type("ENV_100_attack", "596.9 ms") == Approx(0.5).margin(1e-4));
+    CHECK(type("FLT_0_pan", "c") == 0);
+    CHECK(type("FLT_0_pan", "-50") == -0.5f);
+    CHECK(type("LFO_0_speed", "1/2") == 8);
+    CHECK(type("ARP_2_tune_0", "+7") == 7);
+    CHECK(type("ARP_2_speed_multi", "x13") == 12);
+    CHECK(type("ARP_2_speed_multi", "x16") == 15);
+    CHECK(type("OSC_0_wave", "saw") == 1);
+    CHECK(type("OSC_1_sync", "0") == 0);
+    CHECK(type("OSC_1_sync", "on") == 1);
+    // saved as hold, so active is zero
+    CHECK(type("FLT_0_input_hold_0", "On") == 0);
+    CHECK(type("FLT_0_input_hold_0", "0") == 1);
+    CHECK(type("FLT_0_cutoff_mod", "25") == 0.25f);
+}

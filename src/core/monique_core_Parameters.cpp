@@ -17,6 +17,8 @@
 
 #include "monique_core_Parameters.h"
 
+#include <sst/basic-blocks/params/ParamMetadata.h>
+
 #include "monique_core_Datastructures.h"
 #include "monique_core_Processor.h"
 
