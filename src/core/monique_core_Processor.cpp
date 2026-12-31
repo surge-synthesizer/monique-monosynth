@@ -16,7 +16,6 @@
 */
 
 #include "monique_core_Processor.h"
-#include "monique_core_Paths.h"
 
 #include "monique_core_Datastructures.h"
 #include "monique_core_HostParameters.h"
@@ -104,19 +103,6 @@ class ClockSmoothBuffer : RuntimeListener
 //==============================================================================
 //==============================================================================
 //==============================================================================
-static inline void crash_handler(void *)
-{
-    /*
-       A void() function type, used by setApplicationCrashHandler().
-       typedef void (*CrashHandlerFunction)();
-    */
-    const auto folder = monique_paths::user_folder();
-    folder.createDirectory();
-    juce::File report(folder.getFullPathName() + juce::String("/crash_log.txt"));
-    report.appendText(juce::String("\n\n\n") + juce::String(juce::Time::getMillisecondCounter()));
-    report.appendText(juce::SystemStats::getStackBacktrace());
-}
-
 struct MoniqueAudioProcessor::standalone_features : public juce::Timer
 {
     juce::AudioProcessorPlayer player;
@@ -189,8 +175,6 @@ COLD MoniqueAudioProcessor::MoniqueAudioProcessor() noexcept
       lastBlockTime(0), restore_time(-1), amp_painter(nullptr),
       AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
-    juce::SystemStats::setApplicationCrashHandler(&crash_handler);
-
     scoped_shared_global_settings = get_shared_status();
     scoped_shared_ENV_clipboard = get_shared_ENV_clipboard();
     scoped_shared_LFO_clipboard = get_shared_LFO_clipboard();
