@@ -66,7 +66,8 @@ class Monique_Ui_MFOPopup : public juce::Component,
     juce::Array<float> curve;
     Monique_Ui_Mainwindow *const parent;
     LFOData *const mfo_data;
-    juce::Array<juce::Component *> observed_comps;
+    // the panels it watches can close first
+    juce::Array<juce::Component::SafePointer<juce::Component>> observed_comps;
 
     void mouseDown(const juce::MouseEvent &event) override;
     void mouseDrag(const juce::MouseEvent &event) override;

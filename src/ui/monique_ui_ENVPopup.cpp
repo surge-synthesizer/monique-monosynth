@@ -178,10 +178,10 @@ void Monique_Ui_ENVPopup::update_positions()
 }
 void Monique_Ui_ENVPopup::set_clickable_components(juce::Array<juce::Component *> &comps_) noexcept
 {
-    observed_comps = comps_;
-    for (int i = 0; i != observed_comps.size(); ++i)
+    observed_comps.clear();
+    for (auto *comp : comps_)
     {
-        juce::Component *comp = observed_comps.getUnchecked(i);
+        observed_comps.add(comp);
         if (dynamic_cast<Monique_Ui_Mainwindow *>(comp))
         {
             comp->addMouseListener(this, false);
@@ -608,10 +608,12 @@ Monique_Ui_ENVPopup::~Monique_Ui_ENVPopup()
 
     parent->show_info_popup(nullptr, nullptr);
 
-    for (int i = 0; i != observed_comps.size(); ++i)
+    for (auto &comp : observed_comps)
     {
-        juce::Component *comp = observed_comps.getUnchecked(i);
-        comp->removeMouseListener(this);
+        if (comp)
+        {
+            comp->removeMouseListener(this);
+        }
     }
 
     label_attack_bottom = nullptr;
