@@ -19,21 +19,17 @@
 
 #include "monique_ui_LookAndFeel.h"
 #include "core/monique_core_Datastructures.h"
+#include "core/monique_core_Processor.h"
 
 #include <memory>
 
 //==============================================================================
 Monique_Ui_AmpPainter::Monique_Ui_AmpPainter(MoniqueSynthData *synth_data_,
                                              UiLookAndFeel *look_and_feel_)
-    : original_w(1465), original_h(180), synth_data(synth_data_), look_and_feel(look_and_feel_)
+    : original_w(1465), original_h(180), synth_data(synth_data_), look_and_feel(look_and_feel_),
+      feed(synth_data_->audio_processor->scope_feed), newest_pos(0)
 {
     is_currently_painting = false;
-    current_buffer_start_pos = 0;
-
-    eq_values = std::make_unique<EndlessBuffer>(synth_data_->runtime_notifyer);
-    values_env = std::make_unique<EndlessBuffer>(synth_data_->runtime_notifyer);
-    values = std::make_unique<EndlessBuffer>(synth_data_->runtime_notifyer);
-    master_osc_values = std::make_unique<EndlessSwitchBuffer>(synth_data_->runtime_notifyer);
 
     drawing_area = std::make_unique<juce::Component>();
     addAndMakeVisible(*drawing_area);
@@ -121,28 +117,6 @@ Monique_Ui_AmpPainter::Monique_Ui_AmpPainter(MoniqueSynthData *synth_data_,
     out_env->setButtonText(TRANS("AMP ENV"));
     out_env->addListener(this);
 
-    osc_values.add(new EndlessBuffer(synth_data_->runtime_notifyer));
-    osc_values.add(new EndlessBuffer(synth_data_->runtime_notifyer));
-    filter_values.add(new EndlessBuffer(synth_data_->runtime_notifyer));
-    filter_values.add(new EndlessBuffer(synth_data_->runtime_notifyer));
-    filter_values.add(new EndlessBuffer(synth_data_->runtime_notifyer));
-    filter_env_values.add(new EndlessBuffer(synth_data_->runtime_notifyer));
-    filter_env_values.add(new EndlessBuffer(synth_data_->runtime_notifyer));
-    filter_env_values.add(new EndlessBuffer(synth_data_->runtime_notifyer));
-
-    buffers.add(master_osc_values.get());
-    buffers.add(osc_values[0]);
-    buffers.add(osc_values[1]);
-    buffers.add(filter_values[0]);
-    buffers.add(filter_values[1]);
-    buffers.add(filter_values[2]);
-    buffers.add(filter_env_values[0]);
-    buffers.add(filter_env_values[1]);
-    buffers.add(filter_env_values[2]);
-    buffers.add(values.get());
-    buffers.add(values_env.get());
-    buffers.add(eq_values.get());
-
     for (int i = 0; i != getNumChildComponents(); ++i)
     {
         juce::Component *child = getChildComponent(i);
@@ -168,11 +142,15 @@ Monique_Ui_AmpPainter::Monique_Ui_AmpPainter(MoniqueSynthData *synth_data_,
 
     */
 
+    resize_history();
+    feed.open();
     startTimer(UI_REFRESH_RATE);
 }
 
 Monique_Ui_AmpPainter::~Monique_Ui_AmpPainter()
 {
+    feed.close();
+
     drawing_area = nullptr;
     sl_show_range = nullptr;
     osc_1 = nullptr;
@@ -211,9 +189,8 @@ void Monique_Ui_AmpPainter::paint(juce::Graphics &g)
         const float height = drawing_area->getHeight() - 3;
         const int line_center = paint_start_offset_y + height / 2;
 
-        const int current_size = master_osc_values->get_size();
-        const int current_position =
-            master_osc_values->get_new_reader_start_position(samples_to_paint);
+        const int current_size = history.getNumSamples();
+        const int current_position = find_cycle_start(samples_to_paint);
         {
             /*
                 Colour colour = Colour(0xff222222 );
@@ -258,7 +235,7 @@ void Monique_Ui_AmpPainter::paint(juce::Graphics &g)
 
                              const juce::Colour &col_, bool paint_errors_red,
 
-                             EndlessBuffer &source_buffer_, int num_samples_) noexcept
+                             const float *source_buffer_, int num_samples_) noexcept
             {
                 const juce::Colour col_fill(col_.withAlpha(0.2f));
                 const juce::Colour norm_col(
@@ -277,7 +254,7 @@ void Monique_Ui_AmpPainter::paint(juce::Graphics &g)
                         pos_counter = 0;
                     }
 
-                    float y = source_buffer_.get(pos_counter);
+                    float y = source_buffer_[pos_counter];
                     MONO_SNAP_TO_ZERO(y);
 
                     float x_float = scale_ * sid + x_offset_;
@@ -369,7 +346,7 @@ void Monique_Ui_AmpPainter::paint(juce::Graphics &g)
 
                                         paint_start_offset_x, line_center, height,
 
-                                        col, false, *master_osc_values,
+                                        col, false, history.getReadPointer(ScopeFeed::OSC_1),
 
                                         samples_to_paint);
         }
@@ -377,7 +354,7 @@ void Monique_Ui_AmpPainter::paint(juce::Graphics &g)
         // OSC'S
         for (int osc_id = 0; osc_id != 2; ++osc_id)
         {
-            EndlessBuffer &values = *osc_values[osc_id];
+            const float *const values = history.getReadPointer(ScopeFeed::OSC_2 + osc_id);
             if (show_osc[osc_id + 1])
             {
                 juce::Colour col;
@@ -411,13 +388,13 @@ void Monique_Ui_AmpPainter::paint(juce::Graphics &g)
 
                                         paint_start_offset_x, line_center, height,
 
-                                        col, false, *eq_values,
+                                        col, false, history.getReadPointer(ScopeFeed::EQ),
 
                                         samples_to_paint);
         }
 
         // FILTERS
-        for (int filter_id = 0; filter_id != filter_values.size(); ++filter_id)
+        for (int filter_id = 0; filter_id != SUM_FILTERS; ++filter_id)
         {
             juce::Colour col;
             if (filter_id == 0)
@@ -427,7 +404,7 @@ void Monique_Ui_AmpPainter::paint(juce::Graphics &g)
             else
                 col = look_and_feel->colours.get_theme(COLOUR_THEMES::FILTER_THEME).oszi_3;
 
-            EndlessBuffer &values = *filter_values[filter_id];
+            const float *const values = history.getReadPointer(ScopeFeed::FILTER_1 + filter_id);
             if (show_flt[filter_id])
             {
                 Monique_Ui_AmpPainter::exec(g,
@@ -443,7 +420,8 @@ void Monique_Ui_AmpPainter::paint(juce::Graphics &g)
                                             samples_to_paint);
             }
 
-            EndlessBuffer &values_env = *filter_env_values[filter_id];
+            const float *const values_env =
+                history.getReadPointer(ScopeFeed::FILTER_ENV_1 + filter_id);
             if (show_flt_env[filter_id])
             {
                 Monique_Ui_AmpPainter::exec(g,
@@ -472,7 +450,8 @@ void Monique_Ui_AmpPainter::paint(juce::Graphics &g)
 
                 paint_start_offset_x, line_center, height,
 
-                look_and_feel->colours.get_theme(COLOUR_THEMES::MASTER_THEME).oszi_1, true, *values,
+                look_and_feel->colours.get_theme(COLOUR_THEMES::MASTER_THEME).oszi_1, true,
+                history.getReadPointer(ScopeFeed::OUT),
 
                 samples_to_paint);
         }
@@ -490,7 +469,7 @@ void Monique_Ui_AmpPainter::paint(juce::Graphics &g)
                 paint_start_offset_x, line_center, height,
 
                 look_and_feel->colours.get_theme(COLOUR_THEMES::MASTER_THEME).oszi_1, false,
-                *values_env,
+                history.getReadPointer(ScopeFeed::OUT_ENV),
 
                 samples_to_paint);
         }
@@ -636,6 +615,7 @@ void Monique_Ui_AmpPainter::buttonClicked(juce::Button *buttonThatWasClicked)
 //==============================================================================
 void Monique_Ui_AmpPainter::timerCallback()
 {
+    read_feed();
     repaint(drawing_area->getBounds());
     refresh_buttons();
 }
@@ -683,77 +663,71 @@ void Monique_Ui_AmpPainter::refresh_buttons()
 //==============================================================================
 //==============================================================================
 //==============================================================================
-COLD EndlessBuffer::EndlessBuffer(RuntimeNotifyer *const notifyer_) noexcept
-    : RuntimeListener(notifyer_), sample_buffer(sample_rate * 2 + block_size),
-      current_size(sample_rate * 2 + block_size), reader_position(0)
+void Monique_Ui_AmpPainter::resize_history()
 {
-}
-COLD EndlessBuffer::~EndlessBuffer() noexcept {}
-
-//==============================================================================
-COLD void EndlessBuffer::sample_rate_or_block_changed() noexcept
-{
-    reader_position = 0;
-    current_size = sample_rate * 2 + block_size;
-    sample_buffer.setSize(current_size);
-}
-
-//==============================================================================
-inline float EndlessBuffer::get(int pos_) const noexcept
-{
-    return sample_buffer.getReadPointer()[pos_];
-}
-
-//==============================================================================
-//==============================================================================
-//==============================================================================
-COLD EndlessSwitchBuffer::EndlessSwitchBuffer(RuntimeNotifyer *const notifyer_) noexcept
-    : EndlessBuffer(notifyer_), switch_buffer(sample_rate * 2 + block_size)
-{
-    sample_rate_or_block_changed();
-}
-COLD EndlessSwitchBuffer::~EndlessSwitchBuffer() noexcept {}
-
-//==============================================================================
-COLD void EndlessSwitchBuffer::sample_rate_or_block_changed() noexcept
-{
-    reader_position = 0;
-    current_size = sample_rate * 2 + block_size;
-    sample_buffer.setSize(current_size);
-    switch_buffer.setSize(current_size);
-    juce::FloatVectorOperations::fill(switch_buffer.getWritePointer(), true, current_size);
-}
-
-//==============================================================================
-int EndlessSwitchBuffer::get_new_reader_start_position(int samples_to_paint_) const noexcept
-{
-    int start_position = reader_position - samples_to_paint_;
-    if (start_position < 0)
+    const int size = juce::jmax(1, int(synth_data->runtime_notifyer->get_sample_rate() * 2));
+    if (history.getNumSamples() != size)
     {
-        start_position = current_size - (start_position * -1);
+        history.setSize(ScopeFeed::SUM_TRACES, size);
+        history.clear();
+        // any position will do until osc 1 has run
+        juce::FloatVectorOperations::fill(history.getWritePointer(ScopeFeed::OSC_1_CYCLE), 1.f,
+                                          size);
+        newest_pos = 0;
     }
+}
 
-    start_position = juce::jmin(current_size, juce::jmax(0, start_position));
+void Monique_Ui_AmpPainter::read_feed()
+{
+    resize_history();
 
-    const float *const tmp_switch_buffer = switch_buffer.getReadPointer();
-    int value = 0;
-    for (int i = 0; i != current_size; ++i)
-    {
-        if (tmp_switch_buffer[start_position] != 0)
+    feed.drain([this](int start_, int num_samples_) {
+        const int size = history.getNumSamples();
+        while (num_samples_ > 0)
         {
-            value = start_position;
-            break;
-        }
-        else
-        {
-            if (start_position-- < 0)
+            const int target = (newest_pos + 1) % size;
+            const int count = juce::jmin(num_samples_, size - target);
+            for (int trace = 0; trace != ScopeFeed::SUM_TRACES; ++trace)
             {
-                start_position = current_size - 1;
+                history.copyFrom(trace, target, feed.read(trace, start_), count);
             }
+            newest_pos = target + count - 1;
+            start_ += count;
+            num_samples_ -= count;
+        }
+    });
+
+    if (feed.take_clear())
+    {
+        for (int trace = ScopeFeed::FILTER_1; trace != ScopeFeed::SUM_TRACES; ++trace)
+        {
+            history.clear(trace, 0, history.getNumSamples());
         }
     }
+}
 
-    return value;
+int Monique_Ui_AmpPainter::find_cycle_start(int samples_to_paint_) const noexcept
+{
+    const int size = history.getNumSamples();
+    const float *const cycle = history.getReadPointer(ScopeFeed::OSC_1_CYCLE);
+
+    int position = newest_pos - samples_to_paint_;
+    if (position < 0)
+    {
+        position = juce::jmax(0, position + size);
+    }
+    for (int i = 0; i != size; ++i)
+    {
+        if (cycle[position] != 0)
+        {
+            return position;
+        }
+        if (--position < 0)
+        {
+            position = size - 1;
+        }
+    }
+    return 0;
 }
 
 //==============================================================================
