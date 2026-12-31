@@ -972,6 +972,11 @@ void MoniqueAudioProcessor::getStateInformation(juce::MemoryBlock &destData)
     {
         juce::String name = modded_name.fromFirstOccurrenceOf("0RIGINAL WAS: ", false, false);
         xml.setAttribute("MODDED_PROGRAM", name == "" ? modded_name : name);
+        if (synth_data->get_current_program() != -1)
+        {
+            xml.setAttribute("MODDED_BANK",
+                             synth_data->get_banks()[synth_data->get_current_bank()]);
+        }
         synth_data->save_to(&xml);
         copyXmlToBinary(xml, destData);
     }
@@ -984,8 +989,15 @@ void MoniqueAudioProcessor::setStateInformation(const void *data, int sizeInByte
     {
         if (xml->hasTagName("PROJECT-1.0") || xml->hasTagName("MONOLisa"))
         {
+            // save must not write the restored sound over another one
+            if (xml->getStringAttribute("MODDED_BANK") !=
+                    synth_data->get_banks()[synth_data->get_current_bank()] ||
+                xml->getStringAttribute("MODDED_PROGRAM") !=
+                    synth_data->get_current_program_name_abs())
+            {
+                synth_data->set_current_program(-1);
+            }
             synth_data->read_from(xml.get());
-            juce::String modded_name = synth_data->alternative_program_name;
             juce::String old_name =
                 xml->getStringAttribute("MODDED_PROGRAM", "1234567899876543212433442424678");
             if (old_name != "1234567899876543212433442424678")

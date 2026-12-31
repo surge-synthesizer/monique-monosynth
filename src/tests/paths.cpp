@@ -318,6 +318,84 @@ TEST_CASE("A name in use never overwrites the other sound", "[paths]")
     REQUIRE(bank.getChildFile("OTHER - 1.mlprog").loadFileAsString() != before);
 }
 
+TEST_CASE("Restoring state only keeps the sound it came from selected", "[paths][state]")
+{
+    CleanUserFolder clean;
+    Monique monique;
+    const auto save_state = [&monique] {
+        juce::MemoryBlock state;
+        monique.plugin->getStateInformation(state);
+        return state;
+    };
+    const auto restore = [&monique](const juce::MemoryBlock &state) {
+        monique.plugin->setStateInformation(state.getData(), (int)state.getSize());
+    };
+    const auto load = [&monique](int bank, const juce::String &name) {
+        monique.data->set_current_bank(bank);
+        monique.data->set_current_program(monique.data->get_programms(bank).indexOf(name));
+        REQUIRE(monique.data->get_current_program_name_abs() == name);
+        REQUIRE(monique.data->load());
+    };
+
+    SECTION("another sound")
+    {
+        load(0, "BASS 1");
+        const auto state = save_state();
+        load(0, "TOM");
+        REQUIRE(monique.data->replace());
+        const auto file = monique_paths::user_folder().getChildFile("Patches/A/TOM.mlprog");
+        const auto before = file.loadFileAsString();
+        REQUIRE(before.isNotEmpty());
+
+        restore(state);
+        REQUIRE(monique.data->get_current_program() == -1);
+        REQUIRE(monique.plugin->getCurrentProgram() == -1);
+        REQUIRE(monique.data->alternative_program_name == "0RIGINAL WAS: BASS 1");
+        REQUIRE_FALSE(monique.data->replace());
+        REQUIRE(file.loadFileAsString() == before);
+    }
+    SECTION("the same name in another bank")
+    {
+        load(0, "BASS 1");
+        const auto state = save_state();
+        monique.data->set_current_bank(1);
+        REQUIRE(monique.data->create_new("BASS 1"));
+        REQUIRE(monique.data->get_current_program_name_abs() == "BASS 1");
+
+        restore(state);
+        REQUIRE(monique.data->get_current_program() == -1);
+    }
+    SECTION("a state with no sound selected")
+    {
+        const auto state = save_state();
+        load(0, "BASS 1");
+        restore(state);
+        REQUIRE(monique.data->get_current_program() == -1);
+    }
+    SECTION("the same sound, edited")
+    {
+        load(0, "BASS 1");
+        monique.data->volume.set_value(0.123f);
+        const auto state = save_state();
+        monique.data->volume.set_value(0.5f);
+
+        restore(state);
+        REQUIRE(monique.data->get_current_program_name_abs() == "BASS 1");
+        REQUIRE(monique.data->volume.get_value() == Approx(0.123f).margin(1e-3));
+        REQUIRE(monique.data->replace());
+
+        // again, now that the name says it was restored
+        restore(save_state());
+        REQUIRE(monique.data->get_current_program_name_abs() == "BASS 1");
+    }
+    SECTION("data that is not a state")
+    {
+        load(0, "BASS 1");
+        restore(juce::MemoryBlock("nonsense", 8));
+        REQUIRE(monique.data->get_current_program_name_abs() == "BASS 1");
+    }
+}
+
 TEST_CASE("Deleted files go to the trash", "[paths][delete]")
 {
     CleanUserFolder clean;
