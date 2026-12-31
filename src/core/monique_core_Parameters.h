@@ -22,6 +22,7 @@
 #include <memory>
 
 #include "App.h"
+#include "monique_core_SharedValue.h"
 
 namespace sst::basic_blocks::params
 {
@@ -116,7 +117,7 @@ class ParameterRuntimeInfo
 {
   public:
     SmoothedParameter *my_smoother;
-    bool smoothing_is_enabled;
+    SharedValue<bool> smoothing_is_enabled;
 
     // ==============================================================================
     inline void set_last_modulation_amount(float current_modulation_amount_) noexcept
@@ -136,9 +137,10 @@ class ParameterRuntimeInfo
     inline float get_last_modulation_state() const noexcept { return current_modulation_state; }
 
   private:
-    float current_modulation_amount;
-    float current_value_state;
-    float current_modulation_state;
+    // audio writes these, the sliders show them
+    SharedValue<float> current_modulation_amount;
+    SharedValue<float> current_value_state;
+    SharedValue<float> current_modulation_state;
 
   private:
     // ==============================================================================
@@ -211,7 +213,7 @@ class Parameter
 
   protected:
     // ASSUME THE MEMORY GOES LINEAR FORWARD AND THE GETTER IS THE MOST USED FUNCTION
-    float value;
+    SharedValue<float> value;
 
   private:
     // IF YOU GET AN COMPILE ERROR YOU SHOULD TAKE A LOOK AT BoolParameter or IntParameter
@@ -317,7 +319,7 @@ class Parameter
 
   protected:
     // MODULATION AMOUNT GOES MIN AND MAX FROM -1 to 1
-    float modulation_amount;
+    SharedValue<float> modulation_amount;
 
   public:
     // ==============================================================================
@@ -380,7 +382,7 @@ class Parameter
     // OBSERVABLE
     juce::Array<ParameterListener *> value_listeners;
     juce::Array<ParameterListener *> always_value_listeners;
-    const ParameterListener *ignore_listener;
+    SharedValue<const ParameterListener *> ignore_listener;
 
   public:
     // REGISTRATIONS

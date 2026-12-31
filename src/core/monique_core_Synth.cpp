@@ -4344,6 +4344,7 @@ class mono_Delay : public RuntimeListener
     float *active_left_record_buffer;
     float *active_right_record_buffer;
     bool force_clear;
+    std::atomic<bool> clear_requested{false};
 
     LinearSmootherMinMax<0, 1> record_switch_smoother;
 
@@ -4474,6 +4475,13 @@ class mono_Delay : public RuntimeListener
                         const float *smoothed_pan_buffer_, const float *record_release_buffer_,
                         bool record_, const int num_samples_) noexcept
     {
+        if (clear_requested.exchange(false))
+        {
+            force_clear = true;
+            active_left_record_buffer = record_buffer.getWritePointer(LEFT);
+            active_right_record_buffer = record_buffer.getWritePointer(RIGHT);
+        }
+
         // PREPARE RECORDING
         record_ = force_clear ? false : record_;
         if (!record_)
@@ -4735,12 +4743,8 @@ class mono_Delay : public RuntimeListener
     inline void reset() noexcept { sample_rate_or_block_changed(); }
 
     //==============================================================================
-    inline void clear_record_buffer() noexcept
-    {
-        force_clear = true;
-        active_left_record_buffer = record_buffer.getWritePointer(LEFT);
-        active_right_record_buffer = record_buffer.getWritePointer(RIGHT);
-    }
+    // from any thread, audio does it in its next block
+    inline void clear_record_buffer() noexcept { clear_requested = true; }
 
     inline int get_max_duration() const noexcept { return real_record_buffer_size; }
 
@@ -6931,6 +6935,8 @@ void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_bu
     // FREE IT
     release_if_inactive();
 
+    update_display();
+
     if (!audio_processor->get_current_pos_info().isPlaying)
     {
         info->relative_samples_since_start += num_samples_;
@@ -7268,8 +7274,7 @@ void MoniqueSynthesiserVoice::render_block(juce::AudioSampleBuffer &output_buffe
         const int morph_motor_time = synth_data->morph_motor_time;
 
         // WORKAROUND TO UPDATE THE MORPH GROUPS
-        const bool force_by_load = synth_data->force_morph_update__load_flag;
-        synth_data->force_morph_update__load_flag = false;
+        const bool force_by_load = synth_data->force_morph_update__load_flag.exchange(false);
         /*
         if( synth_data->force_morph_update__load_flag )
                {
@@ -7521,8 +7526,7 @@ void MoniqueSynthesiserVoice::render_block(juce::AudioSampleBuffer &output_buffe
         const int morph_motor_time = synth_data->morph_motor_time;
 
         // WORKAROUND TO UPDATE THE MORPH GROUPS
-        const bool force_by_load = synth_data->force_morph_update__load_flag;
-        synth_data->force_morph_update__load_flag = false;
+        const bool force_by_load = synth_data->force_morph_update__load_flag.exchange(false);
         /*
         if( synth_data->force_morph_update__load_flag )
                {
@@ -7828,30 +7832,21 @@ void MoniqueSynthesiserVoice::clear_record_buffer() noexcept
 {
     fx_processor->delay.clear_record_buffer();
 }
-float MoniqueSynthesiserVoice::get_filter_env_amp(int filter_id_) const noexcept
-{
-    return filter_processors[filter_id_]->env->get_amp();
-}
-float MoniqueSynthesiserVoice::get_lfo_amp(int lfo_id_) const noexcept
-{
-    return lfos[lfo_id_]->get_current_amp();
-}
-float MoniqueSynthesiserVoice::get_mfo_amp(int lfo_id_) const noexcept
-{
-    return mfos[lfo_id_]->get_current_amp();
-}
 float MoniqueSynthesiserVoice::get_arp_sequence_amp(int step_) const noexcept
 {
-    if (arp_sequencer->get_current_step() == step_)
-    {
-        return fx_processor->final_env->get_amp() * 0.99f + 0.01f;
-    }
-
-    return 0;
+    return display.arp_step == step_ ? display.amp_env * 0.99f + 0.01f : 0;
 }
-float MoniqueSynthesiserVoice::get_current_frequency() const noexcept
+void MoniqueSynthesiserVoice::update_display() noexcept
 {
-    return juce::MidiMessage::getMidiNoteInHertz(current_note + arp_sequencer->get_current_tune());
+    static_assert(std::tuple_size_v<decltype(display.mfos)> == SUM_MORPHER_GROUPS);
+
+    display.note = current_note;
+    display.arp_step = arp_sequencer->get_current_step();
+    display.amp_env = fx_processor->final_env->get_amp();
+    for (int i = 0; i != SUM_MORPHER_GROUPS; ++i)
+    {
+        display.mfos[i] = mfos[i]->get_current_amp();
+    }
 }
 
 //==============================================================================
@@ -8359,6 +8354,11 @@ void MoniqueSynthesizer::process_next_block(juce::AudioBuffer<float> &outputAudi
 
     const juce::ScopedLock sl(lock);
 
+    if (note_reset_requested.exchange(false))
+    {
+        note_down_store.reset();
+    }
+
     int program_chnage_counter_temp = synth_data->changed_programm;
     if (program_chnage_counter_temp != program_chnage_counter)
     {
@@ -8452,7 +8452,7 @@ void MoniqueSynthesizer::process_next_block(juce::AudioBuffer<float> &outputAudi
 
         // FIXME - what was the intent here?
         {
-            static bool fix_oss_port_issue = false;
+            static std::atomic<bool> fix_oss_port_issue{false};
             jassert(fix_oss_port_issue);
             fix_oss_port_issue = true;
         }

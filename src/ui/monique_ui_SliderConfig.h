@@ -2253,8 +2253,7 @@ class LFOSlConfig : public ModulationSliderConfigBase
     }
     juce::String get_center_value() const noexcept override
     {
-        return get_lfo_speed_multi_as_text(speed->get_value(), synth_data->runtime_info,
-                                           synth_data->runtime_notifyer->get_sample_rate());
+        return get_lfo_speed_multi_as_text(speed->get_value(), synth_data->runtime_info->bpm);
     }
     juce::StringRef get_center_suffix() const noexcept override
     {

@@ -21,11 +21,13 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <set>
 #include <thread>
 #include <vector>
 
 #include "core/monique_core_Datastructures.h"
 #include "core/monique_core_Processor.h"
+#include "core/monique_core_Synth.h"
 #include "core/monique_core_Visuals.h"
 #include "ui/monique_ui_AmpPainter.h"
 #include "ui/monique_ui_MainWindow.h"
@@ -75,6 +77,19 @@ struct Playing
         }
     }
 };
+
+juce::AudioProcessorParameter &host_param(juce::AudioProcessor &plugin, const juce::String &name)
+{
+    for (auto *param : plugin.getParameters())
+    {
+        if (param->getName(100) == name)
+        {
+            return *param;
+        }
+    }
+    FAIL("no parameter " << name);
+    throw;
+}
 
 void toggle_scope(Monique_Ui_Mainwindow &window)
 {
@@ -246,4 +261,113 @@ TEST_CASE("Audio reaches the level meter and the scope", "[visuals]")
         INFO("trace " << trace);
         REQUIRE(peaks[trace] > 1e-4f);
     }
+}
+
+// the thread sanitizer is what catches a shared value that isn't atomic
+TEST_CASE("Audio can automate while the editor runs", "[visuals]")
+{
+    Playing p;
+    std::atomic<bool> stop{false};
+    std::thread audio([&] {
+        const auto &params = p.plugin->getParameters();
+        for (int block = 0; !stop; ++block)
+        {
+            auto *param = params[block * 7 % params.size()];
+            // these morph many others, see issue 152
+            if (!param->getName(100).contains("*meta"))
+            {
+                param->setValue(float(block % 11) / 10.f);
+            }
+            juce::MidiBuffer midi;
+            midi.addEvent(block % 2 ? juce::MidiMessage::noteOff(1, 50)
+                                    : juce::MidiMessage::noteOn(1, 50, 0.8f),
+                          0);
+            p.plugin->processBlock(p.buffer, midi);
+        }
+    });
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor{p.plugin->createEditorIfNeeded()};
+    auto &window = dynamic_cast<Monique_Ui_Mainwindow &>(*editor);
+    for (int i = 0; i < 40; ++i)
+    {
+        window.refresh();
+        p.monique.reset_pending_notes();
+        window.clear_record_buffer();
+        if (i % 10 == 0)
+        {
+            p.plugin->setCurrentProgram(i);
+        }
+    }
+    stop = true;
+    audio.join();
+    p.plugin->editorBeingDeleted(editor.get());
+}
+
+TEST_CASE("Two threads can move the same morph", "[visuals]")
+{
+    Playing p;
+    auto &state = host_param(*p.plugin, "M_OSC State *meta");
+    auto &toggle = host_param(*p.plugin, "M_OSC Toggle *meta");
+    std::vector<float> settled[2];
+    const auto settle = [&](float to) {
+        toggle.setValue(0.f);
+        toggle.setValue(1.f);
+        state.setValue(0.5f);
+        state.setValue(to);
+        std::vector<float> values;
+        for (auto *param : p.plugin->getParameters())
+        {
+            values.push_back(param->getValue());
+        }
+        return values;
+    };
+    settled[0] = settle(0.f);
+    settled[1] = settle(1.f);
+    REQUIRE(settled[0] != settled[1]);
+
+    std::atomic<bool> stop{false};
+    std::thread audio([&] {
+        for (int block = 0; !stop; ++block)
+        {
+            state.setValue(float(block % 11) / 10.f);
+            toggle.setValue(float(block % 2));
+            p.render(1);
+        }
+    });
+    for (int i = 0; i < 2000; ++i)
+    {
+        state.setValue(float(i % 7) / 6.f);
+        toggle.setValue(float(i % 3 == 0));
+    }
+    stop = true;
+    audio.join();
+
+    // whatever mix they left, the next move puts right
+    REQUIRE(settle(0.f) == settled[0]);
+    REQUIRE(settle(1.f) == settled[1]);
+}
+
+TEST_CASE("The editor sees the running voice", "[visuals]")
+{
+    Playing p;
+    const auto &voice = *p.monique.get_synth_data()->voice;
+    REQUIRE(voice.get_current_note() == 48);
+
+    // a stopped host still steps the arp, 16ths at 120 bpm
+    std::set<int> steps;
+    for (int i = 0; i < 16 * 24; ++i)
+    {
+        p.render(1);
+        int lit = 0;
+        for (int step = 0; step != SUM_ENV_ARP_STEPS; ++step)
+        {
+            if (voice.get_arp_sequence_amp(step) > 0)
+            {
+                ++lit;
+                steps.insert(step);
+            }
+        }
+        REQUIRE(lit == 1);
+    }
+    REQUIRE(steps.size() == SUM_ENV_ARP_STEPS);
 }
