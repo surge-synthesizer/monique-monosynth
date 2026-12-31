@@ -2828,7 +2828,7 @@ bool MoniqueSynthData::try_to_load_programm_to_right_side(int morpher_id_, int b
 //==============================================================================
 //==============================================================================
 //==============================================================================
-static inline juce::String get_theme_path(const juce::String &name_) noexcept
+juce::String get_theme_path(const juce::String &name_) noexcept
 {
     return "Themes/" + name_ + ".mcol";
 }
@@ -2916,29 +2916,19 @@ bool MoniqueSynthData::replace_theme(const juce::String &name_) noexcept
 }
 bool MoniqueSynthData::remove_theme(const juce::String &name_) noexcept
 {
-    if (current_theme == "")
+    const auto theme = monique_paths::user_folder().getChildFile(get_theme_path(name_));
+    if (!theme.existsAsFile() || !monique_paths::move_to_trash(theme))
+    {
         return false;
+    }
 
+    // back to the factory theme it was hiding, if there is one
+    if (name_ == current_theme)
     {
-        static bool fix_oss_port_issue = false;
-        jassert(fix_oss_port_issue);
-        fix_oss_port_issue = true;
+        load_theme(name_);
     }
-    /*
-    bool success = AlertWindow::showOkCancelBox
-    (
-        AlertWindow::AlertIconType::QuestionIcon,
-        "DELETE THEME?",
-        String("Delete colour theme: ")+current_theme,
-        "YES", "NO", audio_processor->getActiveEditor()
-    );
-    if( success )
-    {
-        File theme = monique_paths::user_folder().getChildFile( get_theme_path( current_theme ) );
-        success = theme.moveToTrash();
-    }
-*/
-    return false;
+
+    return true;
 }
 bool MoniqueSynthData::create_new_theme(const juce::String &name_) noexcept
 {
@@ -3031,8 +3021,8 @@ void MoniqueSynthData::update_banks(juce::StringArray &banks_) noexcept
     banks_.add("Y");
     banks_.add("Z");
 }
-static inline juce::String get_program_path(const juce::String &bank_name_,
-                                            const juce::String &program_name_) noexcept
+juce::String get_program_path(const juce::String &bank_name_,
+                              const juce::String &program_name_) noexcept
 {
     return "Patches/" + bank_name_ + "/" + program_name_ + ".mlprog";
 }
@@ -3262,37 +3252,35 @@ bool MoniqueSynthData::replace() noexcept
 
     return success;
 }
-bool MoniqueSynthData::remove() noexcept
+bool MoniqueSynthData::remove(const juce::String &bank_name_,
+                              const juce::String &program_name_) noexcept
 {
-    if (current_program == -1)
+    const auto program = get_user_program_file(bank_name_, program_name_);
+    if (!program.existsAsFile() || !monique_paths::move_to_trash(program))
+    {
         return false;
-
-    juce::String old_program_name =
-        program_names_per_bank.getReference(current_bank)[current_program];
-    juce::String old_bank_name = banks[current_bank];
-    juce::File program = get_user_program_file(old_bank_name, old_program_name);
-    {
-        static bool fix_oss_port_issue = false;
-        jassert(fix_oss_port_issue);
-        fix_oss_port_issue = true;
-    }
-#if PORTED_TO_JUCE6
-    bool success = AlertWindow::showOkCancelBox(
-        AlertWindow::AlertIconType::QuestionIcon, "DELETE PROJECT?",
-        String("Delete project: ") + old_bank_name + String(":") + old_program_name, "YES", "NO",
-        audio_processor->getActiveEditor());
-    if (success)
-    {
-        program.moveToTrash();
-        current_program = -1;
-        refresh_banks_and_programms(*this);
-
-        create_internal_backup(String("REMOVED: ") + old_program_name, old_bank_name);
     }
 
-    return success;
-#endif
-    return false;
+    // the host may have changed program since the user was asked
+    const bool has_program = current_program != -1;
+    const juce::String selected = has_program ? get_current_program_name_abs() : juce::String();
+    const bool removed_selected =
+        has_program && banks[current_bank] == bank_name_ && selected == program_name_;
+
+    current_program = -1;
+    refresh_banks_and_programms(*this);
+
+    if (removed_selected)
+    {
+        create_internal_backup(juce::String("REMOVED: ") + program_name_, bank_name_);
+    }
+    else if (has_program)
+    {
+        current_program = program_names_per_bank.getReference(current_bank).indexOf(selected);
+        calc_current_program_abs();
+    }
+
+    return true;
 }
 
 // ==============================================================================

@@ -22,10 +22,21 @@
 #include "core/monique_core_Datastructures.h"
 #include "core/monique_core_Paths.h"
 #include "core/monique_core_Processor.h"
+#include "ui/monique_ui_GlobalSettings.h"
+#include "ui/monique_ui_MainWindow.h"
 
 juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter();
 
 #if !JUCE_WINDOWS // windows can't move its known folders to a scratch home
+
+#if JUCE_MAC
+#include <CoreFoundation/CoreFoundation.h>
+#else
+namespace juce::detail
+{
+bool dispatchNextMessageOnSystemQueue(bool returnIfNoPendingMessages);
+}
+#endif
 
 namespace
 {
@@ -65,6 +76,117 @@ struct CleanUserFolder
         REQUIRE_FALSE(monique_paths::user_folder().exists());
     }
     ~CleanUserFolder() { delete_user_folder(); }
+};
+
+// the mac trash is always the real one
+struct ScratchTrash
+{
+    bool (*const original)(const juce::File &) = monique_paths::move_to_trash;
+    static juce::File folder() { return home().getChildFile("Trash"); }
+
+    ScratchTrash()
+    {
+        folder().createDirectory();
+        monique_paths::move_to_trash = [](const juce::File &file) {
+            return file.moveFileTo(folder().getChildFile(file.getFileName()));
+        };
+    }
+    ~ScratchTrash()
+    {
+        monique_paths::move_to_trash = original;
+        folder().deleteRecursively();
+    }
+};
+
+// juce can't make an alert without one
+bool has_display()
+{
+    return juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr;
+}
+
+struct MoniqueWithEditor : Monique
+{
+    std::unique_ptr<juce::AudioProcessorEditor> editor{plugin->createEditorIfNeeded()};
+    Monique_Ui_Mainwindow &window = dynamic_cast<Monique_Ui_Mainwindow &>(*editor);
+
+    ~MoniqueWithEditor() { close(); }
+    void close()
+    {
+        if (editor)
+        {
+            plugin->editorBeingDeleted(editor.get());
+            editor = nullptr;
+        }
+        run_messages();
+    }
+
+    // each round lets a message post one more
+    static void run_messages()
+    {
+        for (int round = 0; round < 8; ++round)
+        {
+            auto done = std::make_shared<bool>(false);
+            juce::MessageManager::callAsync([done] { *done = true; });
+            const auto end = juce::Time::getMillisecondCounter() + 10000;
+            while (!*done)
+            {
+                REQUIRE(juce::Time::getMillisecondCounter() < end);
+#if JUCE_MAC
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
+#else
+                if (!juce::detail::dispatchNextMessageOnSystemQueue(true))
+                {
+                    juce::Thread::sleep(1);
+                }
+#endif
+            }
+        }
+    }
+
+    static void click(juce::Component &parent, const juce::String &tooltip_start)
+    {
+        for (auto *child : parent.getChildren())
+        {
+            auto *button = dynamic_cast<juce::Button *>(child);
+            if (button && button->getTooltip().startsWith(tooltip_start))
+            {
+                button->triggerClick();
+                run_messages();
+                return;
+            }
+        }
+        FAIL("no button for " << tooltip_start);
+    }
+    void click_delete_program()
+    {
+        // the button is off until the editor sees a program
+        window.refresh();
+        click(window, "Delete the selected program.");
+    }
+    void click_delete_theme()
+    {
+        click(window, "Open/Close the setup.");
+        REQUIRE(window.editor_global_settings);
+        click(*window.editor_global_settings, "Delete selected theme.");
+    }
+
+    juce::AlertWindow *question()
+    {
+        for (auto *child : window.getChildren())
+        {
+            if (auto *alert = dynamic_cast<juce::AlertWindow *>(child))
+            {
+                return alert;
+            }
+        }
+        return nullptr;
+    }
+    void answer(const juce::String &button)
+    {
+        REQUIRE(question());
+        question()->triggerButtonClick(button);
+        run_messages();
+    }
 };
 
 int count_files(const juce::File &folder, const juce::String &pattern)
@@ -165,6 +287,173 @@ TEST_CASE("Renaming a factory sound makes a user copy", "[paths]")
     REQUIRE_FALSE(user_bank.getChildFile("MINE.mlprog").existsAsFile());
     REQUIRE(user_bank.getChildFile("MINE TOO.mlprog").existsAsFile());
     REQUIRE(monique.count_programs() == 104 + 39 + 1);
+}
+
+TEST_CASE("Deleted files go to the trash", "[paths][delete]")
+{
+    CleanUserFolder clean;
+    ScratchTrash trash;
+    Monique monique;
+
+    monique.select("BASS 1");
+    REQUIRE_FALSE(monique.data->remove("A", "BASS 1"));
+    REQUIRE(monique.data->create_new("MINE"));
+    REQUIRE(monique.data->remove("A", "MINE"));
+    REQUIRE(trash.folder().getChildFile("MINE.mlprog").existsAsFile());
+    REQUIRE(monique.data->get_current_program() == -1);
+    REQUIRE(monique.count_programs() == 104 + 39);
+
+    const juce::String factory_theme = monique.data->get_themes()[0];
+    REQUIRE_FALSE(monique.data->remove_theme(factory_theme));
+    REQUIRE(monique.data->create_new_theme("MINE"));
+    REQUIRE(monique.data->remove_theme("MINE"));
+    REQUIRE(trash.folder().getChildFile("MINE.mcol").existsAsFile());
+    REQUIRE(monique.data->get_themes().size() == 17);
+}
+
+TEST_CASE("Deleting a program", "[paths][delete]")
+{
+    if (!has_display())
+    {
+        WARN("no display, so no questions");
+        return;
+    }
+    CleanUserFolder clean;
+    ScratchTrash trash;
+    const auto user_bank = monique_paths::user_folder().getChildFile("Patches/A");
+    const auto trashed = trash.folder().getChildFile("MINE.mlprog");
+    MoniqueWithEditor monique;
+
+    SECTION("asks first")
+    {
+        monique.select("BASS 1");
+        REQUIRE(monique.data->create_new("MINE"));
+
+        monique.click_delete_program();
+        monique.answer("NO");
+        REQUIRE_FALSE(monique.question());
+        REQUIRE(user_bank.getChildFile("MINE.mlprog").existsAsFile());
+        REQUIRE(monique.data->get_current_program_name_abs() == "MINE");
+
+        monique.click_delete_program();
+        REQUIRE(user_bank.getChildFile("MINE.mlprog").existsAsFile());
+        monique.answer("YES");
+        REQUIRE_FALSE(monique.question());
+        REQUIRE_FALSE(user_bank.getChildFile("MINE.mlprog").exists());
+        REQUIRE(trashed.existsAsFile());
+        REQUIRE(monique.count_programs() == 104 + 39);
+        REQUIRE(monique.data->get_current_program() == -1);
+        REQUIRE(monique.data->alternative_program_name == "REMOVED: MINE");
+    }
+    SECTION("deletes what it asked about")
+    {
+        monique.select("BASS 1");
+        REQUIRE(monique.data->create_new("MINE"));
+        monique.click_delete_program();
+        // sorts after the deleted one, so its index moves
+        monique.select("TOM");
+        const juce::String selected = monique.data->get_current_program_name_abs();
+        const int index = monique.data->get_current_program();
+        monique.answer("YES");
+        REQUIRE(trashed.existsAsFile());
+        REQUIRE(monique.data->get_current_program_name_abs() == selected);
+        REQUIRE(monique.data->get_current_program() == index - 1);
+    }
+    SECTION("brings back the factory program it was hiding")
+    {
+        monique.select("BASS 1");
+        REQUIRE(monique.data->replace());
+        monique.click_delete_program();
+        REQUIRE(monique.question());
+        monique.answer("YES");
+        REQUIRE_FALSE(user_bank.getChildFile("BASS 1.mlprog").exists());
+        REQUIRE(monique.data->get_programms(0).contains("BASS 1"));
+    }
+    SECTION("leaves factory programs alone")
+    {
+        monique.select("BASS 1");
+        monique.click_delete_program();
+        monique.answer("OK");
+        REQUIRE_FALSE(monique.question());
+        REQUIRE(monique.count_programs() == 104 + 39);
+        REQUIRE(monique.data->get_current_program_name_abs() == "BASS 1");
+        REQUIRE(count_files(trash.folder(), "*") == 0);
+    }
+    SECTION("does nothing with no program selected")
+    {
+        REQUIRE(monique.data->get_current_program() == -1);
+        monique.click_delete_program();
+        REQUIRE_FALSE(monique.question());
+    }
+    SECTION("says so when the trash fails")
+    {
+        monique.select("BASS 1");
+        REQUIRE(monique.data->create_new("MINE"));
+        monique_paths::move_to_trash = [](const juce::File &) { return false; };
+        monique.click_delete_program();
+        monique.answer("YES");
+        monique.answer("OK");
+        REQUIRE(user_bank.getChildFile("MINE.mlprog").existsAsFile());
+        REQUIRE(monique.data->get_current_program_name_abs() == "MINE");
+    }
+    SECTION("is cancelled by closing the editor")
+    {
+        monique.select("BASS 1");
+        REQUIRE(monique.data->create_new("MINE"));
+        monique.click_delete_program();
+        REQUIRE(monique.question());
+        monique.close();
+        REQUIRE(user_bank.getChildFile("MINE.mlprog").existsAsFile());
+    }
+}
+
+TEST_CASE("Deleting a theme", "[paths][delete]")
+{
+    if (!has_display())
+    {
+        WARN("no display, so no questions");
+        return;
+    }
+    CleanUserFolder clean;
+    ScratchTrash trash;
+    const auto user_themes = monique_paths::user_folder().getChildFile("Themes");
+    MoniqueWithEditor monique;
+
+    SECTION("of the user's own")
+    {
+        REQUIRE(monique.data->create_new_theme("MINE"));
+        monique.click_delete_theme();
+        REQUIRE(user_themes.getChildFile("MINE.mcol").existsAsFile());
+        monique.answer("YES");
+        REQUIRE_FALSE(user_themes.getChildFile("MINE.mcol").exists());
+        REQUIRE(trash.folder().getChildFile("MINE.mcol").existsAsFile());
+        REQUIRE(monique.data->get_themes().size() == 17);
+    }
+    SECTION("that hides a factory theme")
+    {
+        const juce::String name = monique.data->get_themes()[0];
+        REQUIRE(monique.data->load_theme(name));
+        auto &colour = dynamic_cast<UiLookAndFeel &>(juce::LookAndFeel::getDefaultLookAndFeel())
+                           .colours.get_theme(COLOUR_THEMES::BG_THEME)
+                           .area_colour;
+        const auto factory_colour = colour;
+        colour = factory_colour.contrasting();
+        REQUIRE(monique.data->replace_theme(name));
+        monique.click_delete_theme();
+        monique.answer("YES");
+        REQUIRE_FALSE(user_themes.getChildFile(name + ".mcol").exists());
+        REQUIRE(monique.data->get_current_theme() == name);
+        REQUIRE(colour == factory_colour);
+    }
+    SECTION("from the factory is refused")
+    {
+        const juce::String name = monique.data->get_themes()[0];
+        REQUIRE(monique.data->load_theme(name));
+        monique.click_delete_theme();
+        monique.answer("OK");
+        REQUIRE(monique.data->get_themes().size() == 17);
+        REQUIRE(count_files(trash.folder(), "*") == 0);
+    }
 }
 
 #endif

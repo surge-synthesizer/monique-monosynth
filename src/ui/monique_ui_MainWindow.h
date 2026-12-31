@@ -177,6 +177,10 @@ class Monique_Ui_Mainwindow : public juce::AudioProcessorEditor,
     std::unique_ptr<juce::Timer> clear_record_timer;
     std::unique_ptr<juce::Timer> button_flasher;
 
+    // false if there is no such file
+    bool ask_to_delete(const juce::String &kind_, const juce::String &name_,
+                       const juce::String &relative_path_, std::function<bool()> remove_);
+
     void open_env_or_lfo_popup_by_midi(Parameter *param_) noexcept;
     int last_env_popup_open;
     int last_lfo_popup_open;
@@ -207,6 +211,7 @@ class Monique_Ui_Mainwindow : public juce::AudioProcessorEditor,
     std::unique_ptr<juce::ResizableCornerComponent> resizer;
     juce::ComponentBoundsConstrainer resizeLimits;
     std::unique_ptr<juce::TooltipWindow> tooltipWindow;
+    juce::ScopedMessageBox message_box;
 
     //==============================================================================
     std::unique_ptr<juce::TextButton> filter_type_bg_button_5;

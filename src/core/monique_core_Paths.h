@@ -33,6 +33,9 @@ juce::File find_file(const juce::String &relative_path);
 
 // user and factory files together, without extensions
 juce::StringArray list_names(const juce::String &relative_folder, const juce::String &extension);
+
+// tests replace this, macs have no scratch trash
+extern bool (*move_to_trash)(const juce::File &file);
 } // namespace monique_paths
 
 #endif
