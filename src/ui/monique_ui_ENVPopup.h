@@ -66,7 +66,8 @@ class Monique_Ui_ENVPopup : public juce::Component,
     Monique_Ui_Mainwindow *const parent;
     ENVData *const env_data;
     Parameter *const sustain;
-    juce::Array<juce::Component *> observed_comps;
+    // the panels it watches can close first
+    juce::Array<juce::Component::SafePointer<juce::Component>> observed_comps;
 
     float last_attack;
     float last_sustain;

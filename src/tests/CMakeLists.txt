@@ -1,6 +1,7 @@
 juce_add_console_app(monique-tests PRODUCT_NAME "monique-tests")
 
 target_sources(monique-tests PRIVATE
+    editor.cpp
     main.cpp
     paths.cpp
     plugin.cpp
