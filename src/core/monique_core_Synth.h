@@ -18,7 +18,10 @@
 #ifndef MONOSYNTH___H_INCLUDED
 #define MONOSYNTH___H_INCLUDED
 
+#include <array>
+
 #include "App.h"
+#include "monique_core_SharedValue.h"
 
 //==============================================================================
 //==============================================================================
@@ -59,6 +62,15 @@ class MoniqueSynthesizer;
 #define TABLESIZE_MULTI 1000
 // #define LOOKUP_TABLE_SIZE int(float_Pi*TABLESIZE_MULTI*2)
 static const int LOOKUP_TABLE_SIZE = int(juce::MathConstants<float>::twoPi * TABLESIZE_MULTI);
+
+// what the editor shows of the running voice, audio writes it after each block
+struct VoiceDisplay
+{
+    SharedValue<int> note{-1};
+    SharedValue<int> arp_step{0};
+    SharedValue<float> amp_env{0};
+    std::array<SharedValue<float>, 4> mfos;
+};
 
 class MoniqueSynthesiserVoice : public juce::SynthesiserVoice
 {
@@ -153,8 +165,6 @@ class MoniqueSynthesiserVoice : public juce::SynthesiserVoice
     } // see synthesizer
   public:
     //==============================================================================
-    int get_current_note() const noexcept;
-    float get_current_velocity() const noexcept;
     void reset(bool force = false) noexcept;
     void reset_internal() noexcept;
     void handle_sustain_pedal(bool down_) noexcept;
@@ -165,11 +175,13 @@ class MoniqueSynthesiserVoice : public juce::SynthesiserVoice
   public:
     //==============================================================================
     // UI INFOS
-    float get_filter_env_amp(int filter_id_) const noexcept;
-    float get_lfo_amp(int lfo_id_) const noexcept;
-    float get_mfo_amp(int mfo_id_) const noexcept;
+    int get_current_note() const noexcept { return display.note; }
+    float get_mfo_amp(int mfo_id_) const noexcept { return display.mfos[mfo_id_]; }
     float get_arp_sequence_amp(int step_) const noexcept;
-    float get_current_frequency() const noexcept;
+
+  private:
+    VoiceDisplay display;
+    void update_display() noexcept;
 
   public:
     //==============================================================================
@@ -181,13 +193,6 @@ class MoniqueSynthesiserVoice : public juce::SynthesiserVoice
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MoniqueSynthesiserVoice)
 };
-
-//==================================================================================
-inline int MoniqueSynthesiserVoice::get_current_note() const noexcept { return current_note; }
-inline float MoniqueSynthesiserVoice::get_current_velocity() const noexcept
-{
-    return current_velocity;
-}
 
 //==============================================================================
 //==============================================================================
@@ -275,9 +280,11 @@ class MoniqueSynthesizer : public juce::Synthesiser
                            const juce::MidiBuffer &inputMidi, int startSample,
                            int numSamples) noexcept;
 
-    void reset_note_down_store() { note_down_store.reset(); }
+    // from any thread, audio does it in its next block
+    void reset_note_down_store() noexcept { note_reset_requested = true; }
 
   private:
+    std::atomic<bool> note_reset_requested{false};
     NoteDownStore note_down_store;
 
   private:

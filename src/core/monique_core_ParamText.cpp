@@ -110,7 +110,8 @@ void envelope(ENVData &env_)
 
 void lfo(Parameter &speed_, Parameter &wave_, Parameter &phase_)
 {
-    labels(speed_, [](int i) { return get_lfo_speed_multi_as_text(i, nullptr, 0); });
+    // only the values between steps need the tempo
+    labels(speed_, [](int i) { return get_lfo_speed_multi_as_text(i, 0); });
     percent(wave_);
     percent(phase_);
 }

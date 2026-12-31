@@ -280,12 +280,12 @@ struct RuntimeInfo
 {
     std::int64_t samples_since_start;
     std::int64_t relative_samples_since_start;
-    double bpm;
+    SharedValue<double> bpm;
     double steps_per_sample;
 
     struct standalone_features
     {
-        bool is_extern_synced = false;
+        SharedValue<bool> is_extern_synced{false};
         bool is_running = false;
 
         class ClockCounter
@@ -665,15 +665,13 @@ static inline float get_lfo_speed_multi(float speed_) noexcept
 
     return factor;
 }
-static inline float lfo_speed_in_hertz(float speed_, RuntimeInfo *info_,
-                                       float sample_rate_) noexcept
+static inline float lfo_speed_in_hertz(float speed_, double bpm_) noexcept
 {
-    const float bars_per_sec = info_->bpm / 4 / 60;
+    const float bars_per_sec = bpm_ / 4 / 60;
     const float cycles_per_sec = bars_per_sec / get_lfo_speed_multi(speed_);
     return cycles_per_sec;
 }
-static inline juce::String get_lfo_speed_multi_as_text(float speed_, RuntimeInfo *info_,
-                                                       float sample_rate_) noexcept
+static inline juce::String get_lfo_speed_multi_as_text(float speed_, double bpm_) noexcept
 {
     if (speed_ <= 6)
     {
@@ -706,7 +704,7 @@ static inline juce::String get_lfo_speed_multi_as_text(float speed_, RuntimeInfo
             return "1/1";
         }
 
-        return juce::String(round001(lfo_speed_in_hertz(speed_, info_, sample_rate_)));
+        return juce::String(round001(lfo_speed_in_hertz(speed_, bpm_)));
     }
     else // if( speed_ <= 17 )
     {
@@ -755,7 +753,7 @@ static inline juce::String get_lfo_speed_multi_as_text(float speed_, RuntimeInfo
             return "1/128";
         }
 
-        return juce::String(round001(lfo_speed_in_hertz(speed_, info_, sample_rate_)));
+        return juce::String(round001(lfo_speed_in_hertz(speed_, bpm_)));
     }
     /*
     else
@@ -1290,9 +1288,9 @@ class MorphGroup : public juce::Timer, ParameterListener
     friend struct MoniqueSynthData;
     friend class SmoothManager;
     juce::Array<Parameter *> params;
-    float last_power_of_right;
+    SharedValue<float> last_power_of_right;
     juce::Array<BoolParameter *> switch_bool_params;
-    bool current_switch;
+    SharedValue<bool> current_switch;
     juce::Array<IntParameter *> switch_int_params;
 
   public:
@@ -1563,8 +1561,8 @@ struct MoniqueSynthData : ParameterListener
     inline juce::Array<Parameter *> &get_global_parameters() noexcept { return global_parameters; }
     inline juce::Array<Parameter *> &get_all_parameters() noexcept { return all_parameters; }
 
-    bool arp_was_on_before_change = false;
-    int changed_programm = -3;
+    SharedValue<bool> arp_was_on_before_change{false};
+    std::atomic<int> changed_programm{-3};
 
     // ==============================================================================
   private:
@@ -1606,8 +1604,6 @@ struct MoniqueSynthData : ParameterListener
 
   private:
     COLD void init_morph_groups(DATA_TYPES data_type, MoniqueSynthData *master_data_) noexcept;
-
-    juce::CriticalSection morph_lock;
 
   public:
     void set_to_stereo(bool state_) noexcept;
@@ -1710,7 +1706,7 @@ struct MoniqueSynthData : ParameterListener
     std::unique_ptr<juce::XmlElement> factory_default;
     void load_default() noexcept;
     void save_to(juce::XmlElement *xml) noexcept;
-    bool force_morph_update__load_flag;
+    std::atomic<bool> force_morph_update__load_flag;
     void read_from(const juce::XmlElement *xml) noexcept;
 
   private:

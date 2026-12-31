@@ -44,8 +44,8 @@ void Monique_Ui_MFOPopup::refresh() noexcept
         last_speed = mfo_data->speed.get_value();
         last_offset = mfo_data->phase_shift.get_value();
 
-        juce::String speed_label(get_lfo_speed_multi_as_text(
-            last_speed, synth_data->runtime_info, synth_data->runtime_notifyer->get_sample_rate()));
+        juce::String speed_label(
+            get_lfo_speed_multi_as_text(last_speed, synth_data->runtime_info->bpm));
         if (slider_speed->getProperties().set(
                 VAR_INDEX_VALUE_TO_SHOW, speed_label + juce::String("@") +
                                              juce::String(is_integer(last_speed) ? "th" : "Hz")))
