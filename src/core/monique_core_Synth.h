@@ -140,6 +140,7 @@ class MoniqueSynthesiserVoice : public juce::SynthesiserVoice
     {
         note_down_store = note_down_store_;
     }
+    int note_down_store_size() const noexcept;
 
   public:
   private:
