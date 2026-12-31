@@ -12,7 +12,7 @@ string(TIMESTAMP DAY_OF_YEAR "%j")
 string(TIMESTAMP YEAR "%Y")
 math(EXPR PART3 "(${YEAR}-2025)*366 + ${DAY_OF_YEAR}")
 
-project(MoniqueMonosynth VERSION 1.3.0.${PART3} LANGUAGES C CXX)
+project(MoniqueMonosynth VERSION 2.0.0.${PART3} LANGUAGES C CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
