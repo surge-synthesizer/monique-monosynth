@@ -1573,7 +1573,8 @@ template <int min = 0, int max = 1> class LinearSmootherMinMax : public LinearSm
     {
         if (glide_countdown > 0)
         {
-            if (stepsToTarget == glide_countdown)
+            // the glide time can change before the first tick
+            if (countdown < 1 || stepsToTarget == glide_countdown)
             {
                 countdown = glide_countdown;
             }
