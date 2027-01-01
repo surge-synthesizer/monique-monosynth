@@ -28,7 +28,7 @@ int main(int argc, char *argv[])
         juce::String::fromUTF8("monique-tests-\xe6\x97\xa5\xe6\x9c\xac"));
     home.createDirectory();
 #if JUCE_WINDOWS
-    _putenv_s("MONIQUE_DOCUMENT_FOLDER", home.getFullPathName().toRawUTF8());
+    _wputenv_s(L"MONIQUE_DOCUMENT_FOLDER", home.getFullPathName().toWideCharPointer());
 #else
     for (const char *name : {"XDG_DATA_HOME", "XDG_CONFIG_HOME", "MONIQUE_DOCUMENT_FOLDER"})
     {

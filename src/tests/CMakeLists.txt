@@ -1,6 +1,7 @@
 juce_add_console_app(monique-tests PRODUCT_NAME "monique-tests")
 
 target_sources(monique-tests PRIVATE
+    clicks.cpp
     editor.cpp
     main.cpp
     midi_learn.cpp
