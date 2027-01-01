@@ -3657,6 +3657,45 @@ void MoniqueSynthData::load_settings() noexcept
 }
 
 //==============================================================================
+static inline void write_midi_to(juce::XmlElement &xml_, const Parameter *param_) noexcept
+{
+    const ParameterInfo &info = param_->get_info();
+    if (param_->midi_control->get_midi_number() != -1)
+    {
+        xml_.setAttribute(info.name + "_MIDI_NR", param_->midi_control->get_midi_number());
+    }
+    if (const Parameter *const front = param_->midi_control->get_is_ctrl_version_of())
+    {
+        xml_.setAttribute(info.name + "_MIDI_CTRL", front->get_info().name);
+    }
+}
+static inline void read_midi_from(const juce::XmlElement &xml_, Parameter *param_,
+                                  const juce::Array<Parameter *> &all_parameters_,
+                                  MoniqueAudioProcessor *audio_processor_) noexcept
+{
+    const ParameterInfo &info = param_->get_info();
+    const int number = xml_.getIntAttribute(info.name + "_MIDI_NR", -1);
+    if (number == -1)
+    {
+        return;
+    }
+
+    const juce::String front_name = xml_.getStringAttribute(info.name + "_MIDI_CTRL", "");
+    if (front_name.isEmpty())
+    {
+        param_->midi_control->train(number, nullptr, audio_processor_);
+        return;
+    }
+    for (Parameter *const front : all_parameters_)
+    {
+        if (front->get_info().name == front_name)
+        {
+            param_->midi_control->train(number, front, audio_processor_);
+            return;
+        }
+    }
+}
+
 void MoniqueSynthData::save_midi() const noexcept
 {
     const auto folder = monique_paths::user_folder();
@@ -3688,11 +3727,13 @@ void MoniqueSynthData::read_midi() noexcept
         {
             for (int i = 0; i != saveable_parameters.size(); ++i)
             {
-                read_midi_from(*xml, saveable_parameters.getUnchecked(i), audio_processor);
+                read_midi_from(*xml, saveable_parameters.getUnchecked(i), all_parameters,
+                               audio_processor);
             }
             for (int i = 0; i != global_parameters.size(); ++i)
             {
-                read_midi_from(*xml, global_parameters.getUnchecked(i), audio_processor);
+                read_midi_from(*xml, global_parameters.getUnchecked(i), all_parameters,
+                               audio_processor);
             }
         }
     }

@@ -31,7 +31,6 @@ void Monique_Ui_ENVPopup::timerCallback()
     if (++callbacks > 9)
         stopTimer();
 
-    juce::MessageManagerLock mmLock;
     repaint(plotter->getBounds().getX() - 1, plotter->getBounds().getY() - 1,
             plotter->getBounds().getWidth() + 2, plotter->getBounds().getHeight() + 2);
 }
@@ -240,33 +239,6 @@ void Monique_Ui_ENVPopup::mouseWheelMove(const juce::MouseEvent &event,
     mouseDown(event);
 }
 void Monique_Ui_ENVPopup::mouseMagnify(const juce::MouseEvent &event, float) { mouseDown(event); }
-void Monique_Ui_ENVPopup::parameter_value_changed(Parameter *param_) noexcept
-{
-    if (param_ == &ui_refresher->synth_data->midi_env_attack)
-    {
-        env_data->attack = param_->get_value();
-    }
-    else if (param_ == &ui_refresher->synth_data->midi_env_decay)
-    {
-        env_data->decay = param_->get_value();
-    }
-    else if (param_ == &ui_refresher->synth_data->midi_env_sustain)
-    {
-        env_data->sustain = param_->get_value();
-    }
-    else if (param_ == &ui_refresher->synth_data->midi_env_sustain_time)
-    {
-        env_data->sustain_time = param_->get_value();
-    }
-    else if (param_ == &ui_refresher->synth_data->midi_env_release)
-    {
-        env_data->release = param_->get_value();
-    }
-    else if (param_ == &ui_refresher->synth_data->midi_env_shape)
-    {
-        env_data->shape = param_->get_value();
-    }
-}
 void Monique_Ui_ENVPopup::sliderClicked(juce::Slider *s_)
 {
     if (IS_MIDI_LEARN)
@@ -588,23 +560,23 @@ Monique_Ui_ENVPopup::Monique_Ui_ENVPopup(Monique_Ui_Refresher *ui_refresher_,
     ui_refresher_->synth_data->midi_env_sustain_time.set_value_without_notification(
         env_data_->sustain_time);
     ui_refresher_->synth_data->midi_env_release.set_value_without_notification(env_data_->release);
-    ui_refresher_->synth_data->midi_env_shape.set_value_without_notification(env_data_->release);
-    ui_refresher_->synth_data->midi_env_attack.register_listener(this);
-    ui_refresher_->synth_data->midi_env_decay.register_listener(this);
-    ui_refresher_->synth_data->midi_env_sustain.register_listener(this);
-    ui_refresher_->synth_data->midi_env_sustain_time.register_listener(this);
-    ui_refresher_->synth_data->midi_env_release.register_listener(this);
-    ui_refresher_->synth_data->midi_env_shape.register_listener(this);
+    ui_refresher_->synth_data->midi_env_shape.set_value_without_notification(env_data_->shape);
+    synth_data->midi_env_attack.midi_control->set_stands_in_for(&env_data->attack);
+    synth_data->midi_env_decay.midi_control->set_stands_in_for(&env_data->decay);
+    synth_data->midi_env_sustain.midi_control->set_stands_in_for(&env_data->sustain);
+    synth_data->midi_env_sustain_time.midi_control->set_stands_in_for(&env_data->sustain_time);
+    synth_data->midi_env_release.midi_control->set_stands_in_for(&env_data->release);
+    synth_data->midi_env_shape.midi_control->set_stands_in_for(&env_data->shape);
 }
 
 Monique_Ui_ENVPopup::~Monique_Ui_ENVPopup()
 {
-    ui_refresher->synth_data->midi_env_attack.remove_listener(this);
-    ui_refresher->synth_data->midi_env_decay.remove_listener(this);
-    ui_refresher->synth_data->midi_env_sustain.remove_listener(this);
-    ui_refresher->synth_data->midi_env_sustain_time.remove_listener(this);
-    ui_refresher->synth_data->midi_env_release.remove_listener(this);
-    ui_refresher->synth_data->midi_env_shape.remove_listener(this);
+    synth_data->midi_env_attack.midi_control->set_stands_in_for(nullptr);
+    synth_data->midi_env_decay.midi_control->set_stands_in_for(nullptr);
+    synth_data->midi_env_sustain.midi_control->set_stands_in_for(nullptr);
+    synth_data->midi_env_sustain_time.midi_control->set_stands_in_for(nullptr);
+    synth_data->midi_env_release.midi_control->set_stands_in_for(nullptr);
+    synth_data->midi_env_shape.midi_control->set_stands_in_for(nullptr);
 
     parent->show_info_popup(nullptr, nullptr);
 

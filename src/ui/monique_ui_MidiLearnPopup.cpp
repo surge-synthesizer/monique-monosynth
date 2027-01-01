@@ -37,7 +37,7 @@ void Monique_Ui_MainwindowPopup::refresh() noexcept
     }
 }
 
-void Monique_Ui_MainwindowPopup::set_element_to_show(const juce::Component *const comp_)
+void Monique_Ui_MainwindowPopup::set_element_to_show(juce::Component *const comp_)
 {
     related_to_comp = comp_;
     int x = get_editor()->getLocalPoint(comp_, juce::Point<int>(0, 0)).getX();
@@ -90,8 +90,6 @@ Monique_Ui_MainwindowPopup::Monique_Ui_MainwindowPopup(Monique_Ui_Refresher *ui_
     close->setColour(juce::TextButton::buttonOnColourId, juce::Colours::red);
     close->setColour(juce::TextButton::textColourOnId, juce::Colours::black);
     close->setColour(juce::TextButton::textColourOffId, juce::Colours::black);
-
-    related_to_comp = nullptr;
 
     close->getProperties().set(VAR_INDEX_OVERRIDE_BUTTON_COLOUR, true);
 
@@ -175,7 +173,7 @@ void Monique_Ui_MainwindowPopup::comboBoxChanged(juce::ComboBox *comboBoxThatHas
         if (_midi_control)
         {
             _midi_control->train(comboBoxThatHasChanged->getSelectedItemIndex(),
-                                 _midi_control->get_is_ctrl_version_of_name(),
+                                 _midi_control->get_is_ctrl_version_of(),
                                  synth_data->audio_processor);
         }
     }

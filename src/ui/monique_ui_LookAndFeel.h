@@ -347,7 +347,8 @@ class UiLookAndFeel : public juce::LookAndFeel_V2, public juce::Slider::Listener
     void clear_synth_data() { synth_data = nullptr; }
 
     ComponentColours colours;
-    juce::Component *midi_learn_comp;
+    juce::Component::SafePointer<juce::Component> midi_learn_comp;
+    void show_midi_learn(juce::Component *comp_) noexcept;
     BoolParameter show_values_always;
 
     juce::Font defaultFont;

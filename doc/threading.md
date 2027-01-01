@@ -8,12 +8,26 @@ Audio should never wait for the UI, and neither side should change the other's c
 
 | What is shared | How | Examples |
 |---|---|---|
-| One value, any thread | `SharedValue<T>`, a relaxed atomic | parameter values and modulation amounts, tempo |
+| One value, any thread | `SharedValue<T>`, a relaxed atomic | parameter values and modulation amounts, tempo, which controller moves a parameter, which parameter is being learned |
 | What audio is doing now | Audio publishes a copy after each block, the editor only reads the copy | `VoiceDisplay`: note, arp step, envelope, morph LFOs |
 | "Please do this" | An atomic flag that audio takes with `exchange` in its next block | clear the delay recording, reset held notes, a sound was loaded |
 | A stream where nothing may be lost | A lock-free fifo | `ScopeFeed` |
 
-There is one fifo, the scope's. Nothing else has needed one so far. #147 (MIDI learn) is the next place that might.
+There is one fifo, the scope's. Nothing else has needed one so far.
+
+Parameter listeners are called on whichever thread changes the value, and their list has no lock. Only add or remove one while audio isn't running.
+
+### MIDI learn
+
+Audio does the learning, so the controller works from its next message:
+
+1. The editor puts the parameter you picked in one atomic. Some sliders have a front and a back, so it holds two indices into `all_parameters`.
+2. When a controller arrives, audio takes the pick with `exchange`, updates the mappings and takes the controller off anything else.
+3. The editor's 50 ms timer sees the pick is gone and removes the highlight.
+
+Each mapping is one atomic too: the controller's number, and the index of the front parameter if this is the back. Names are only used to save and load.
+
+Cancelling, or closing the editor, empties the atomic. If a controller arrives at the same moment, whichever gets there first wins. The envelope and LFO popups have controls that edit whichever envelope or LFO is open. Each has an atomic pointer to the real parameter, so a controller reaches it without audio knowing about the popup.
 
 ## What this doesn't give you
 
@@ -26,22 +40,20 @@ There is one fifo, the scope's. Nothing else has needed one so far. #147 (MIDI l
 
 | Where | What | Issue |
 |---|---|---|
-| MIDI learn and controller feedback | Audio calls UI code and changes state the UI reads | #147 |
 | Morph timers | Automating a morph can delete a running timer from the audio thread | #152 |
 | MIDI Program Change | Reads a file on the audio thread | #151 |
-| Popups and MIDI feedback | They add and remove parameter listeners while audio may be calling them | #147 |
 
 ### Locks audio still takes
 
 | Lock | When | Who else takes it |
 |---|---|---|
-| The UI thread's own lock (`MessageManagerLock`) | MIDI learn | The whole UI. This is the bad one, see #147 |
 | `juce::Synthesiser` | Every block | Sample rate changes and shutdown |
 | `juce::MidiKeyboardState` | Every block | Clicking the on-screen keyboard, the reset arp button, opening and closing the editor |
+| `juce::MidiMessageCollector`, for controller feedback | Every block in a plugin, and when a learned parameter changes | The UI moving a learned parameter |
 | `juce::AudioProcessorParameter`, one per parameter | When audio tells the host a parameter changed | The UI moving the same parameter |
 
-The last three are JUCE's own. The keyboard one could go if the UI sent its notes through a small queue and read which keys are down from atomics. That is best decided along with #147.
+These are all JUCE's own. The keyboard one could go if the UI sent its notes through a small queue and read which keys are down from atomics. See #191.
 
 ## Checking
 
-Build with `-DENABLE_TSAN=ON` or `-DENABLE_ASAN=ON` and run `monique-tests`. "Audio can automate while the editor runs" is the test that covers the rules above.
+Build with `-DENABLE_TSAN=ON` or `-DENABLE_ASAN=ON` and run `monique-tests`. "Audio can automate while the editor runs" and "Controllers can arrive while the editor learns" are the tests that cover the rules above.

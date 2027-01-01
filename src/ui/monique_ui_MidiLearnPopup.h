@@ -38,8 +38,8 @@ class Monique_Ui_MainwindowPopup : public juce::Component,
     ~Monique_Ui_MainwindowPopup();
 
     //==============================================================================
-    const juce::Component *related_to_comp;
-    void set_element_to_show(const juce::Component *const);
+    juce::Component::SafePointer<juce::Component> related_to_comp;
+    void set_element_to_show(juce::Component *const);
     void update_positions();
     void refresh() noexcept override;
 

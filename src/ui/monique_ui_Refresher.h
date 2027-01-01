@@ -28,6 +28,7 @@ class MIDIControlHandler;
 struct MoniqueSynthData;
 class Monique_Ui_Mainwindow;
 class MoniqueSynthesiserVoice;
+class Parameter;
 
 class Monique_Ui_Refreshable
 {
@@ -45,6 +46,9 @@ class Monique_Ui_Refreshable
 
     Monique_Ui_Mainwindow *get_editor() noexcept;
 
+    void start_midi_learn(juce::Component *comp_, Parameter *param_,
+                          Parameter *ctrl_param_ = nullptr) noexcept;
+
   public:
     virtual void refresh() noexcept = 0;
 
@@ -54,6 +58,19 @@ class Monique_Ui_Refreshable
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Monique_Ui_Refreshable)
 };
+
+#define IS_MIDI_LEARN midi_control_handler->is_learn_mode()
+
+#define IF_MIDI_LEARN__HANDLE__AND_UPDATE_COMPONENT(param, component_)                             \
+    if (IS_MIDI_LEARN)                                                                             \
+    {                                                                                              \
+        start_midi_learn(component_, param);                                                       \
+    }
+#define IF_MIDI_LEARN__HANDLE_TWO_PARAMS__AND_UPDATE_COMPONENT(param, param_ctrl, component_)      \
+    if (IS_MIDI_LEARN)                                                                             \
+    {                                                                                              \
+        start_midi_learn(component_, param, param_ctrl);                                           \
+    }
 
 //==============================================================================
 class Monique_Ui_Refresher : public juce::Timer
