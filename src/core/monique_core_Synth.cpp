@@ -22,6 +22,7 @@
 #include "monique_core_Visuals.h"
 
 #include <memory>
+#include <vector>
 
 //==============================================================================
 //==============================================================================
@@ -1125,6 +1126,10 @@ class LFO : public RuntimeListener
     const LFOData *const lfo_data;
     const RuntimeInfo *const runtime_info;
 
+    // the smoothers belong to audio, so drawing brings its own values
+    const float *const fixed_wave;
+    const float *const fixed_offset;
+
     //==============================================================================
     inline void calculate_delta(const int samples_per_clock_, const float speed_multi_,
                                 const std::int64_t sync_sample_pos_) noexcept
@@ -1158,11 +1163,10 @@ class LFO : public RuntimeListener
         }
 
         // TO MIDI CLOCK SYNC
-        std::int64_t sync_sample_pos =
-            (runtime_info->relative_samples_since_start + start_pos_in_buffer_);
-        if (!use_process_sample)
+        std::int64_t sync_sample_pos = start_pos_in_buffer_;
+        if (use_process_sample)
         {
-            sync_sample_pos = start_pos_in_buffer_;
+            sync_sample_pos += runtime_info->relative_samples_since_start;
         }
 
         bool same_samples_per_block_for_buffer = true;
@@ -1213,9 +1217,10 @@ class LFO : public RuntimeListener
             // PROCESS
             {
                 const float *smoothed_wave_buffer(
-                    lfo_data->wave_smoother.get_smoothed_value_buffer());
+                    fixed_wave ? fixed_wave : lfo_data->wave_smoother.get_smoothed_value_buffer());
                 const float *smoothed_offset_buffer(
-                    lfo_data->phase_shift_smoother.get_smoothed_value_buffer());
+                    fixed_offset ? fixed_offset
+                                 : lfo_data->phase_shift_smoother.get_smoothed_value_buffer());
                 for (int sid = 0; sid != num_samples_; ++sid)
                 {
                     if (++sync_sample_pos < 0)
@@ -1286,9 +1291,10 @@ class LFO : public RuntimeListener
             // PROCESS
             {
                 const float *smoothed_wave_buffer(
-                    lfo_data->wave_smoother.get_smoothed_value_buffer());
+                    fixed_wave ? fixed_wave : lfo_data->wave_smoother.get_smoothed_value_buffer());
                 const float *smoothed_offset_buffer(
-                    lfo_data->phase_shift_smoother.get_smoothed_value_buffer());
+                    fixed_offset ? fixed_offset
+                                 : lfo_data->phase_shift_smoother.get_smoothed_value_buffer());
                 for (int sid = 0; sid != num_samples_; ++sid)
                 {
                     float amp;
@@ -1346,7 +1352,8 @@ class LFO : public RuntimeListener
   public:
     //==========================================================================
     LFO(RuntimeNotifyer *const notifyer_, MoniqueSynthData *synth_data_, LFOData *lfo_data_,
-        const float *const sine_lookup_) noexcept
+        const float *const sine_lookup_, const float *fixed_wave_ = nullptr,
+        const float *fixed_offset_ = nullptr) noexcept
         : RuntimeListener(notifyer_),
 
           sine_lookup(sine_lookup_),
@@ -1358,7 +1365,8 @@ class LFO : public RuntimeListener
           glide_samples(0), glide_counter(0), glide_value(0),
 
           data_buffer(synth_data_->data_buffer), lfo_data(lfo_data_),
-          runtime_info(synth_data_->runtime_info)
+          runtime_info(synth_data_->runtime_info), fixed_wave(fixed_wave_),
+          fixed_offset(fixed_offset_)
     {
     }
     ~LFO() noexcept {}
@@ -2197,6 +2205,10 @@ class ENV : RuntimeListener
     bool goes_to_sustain;
     bool is_sustain;
 
+    // the smoothers belong to audio, so drawing brings its own values
+    const float *const fixed_sustain;
+    const float *const fixed_shape;
+
   public:
     ENVData *const env_data;
 
@@ -2205,7 +2217,7 @@ class ENV : RuntimeListener
     inline void process(float *dest_, const int num_samples_) noexcept
     {
         const float *smoothed_sustain_buffer =
-            env_data->sustain_smoother.get_smoothed_value_buffer();
+            fixed_sustain ? fixed_sustain : env_data->sustain_smoother.get_smoothed_value_buffer();
         for (int sid = 0; sid < num_samples_; ++sid)
         {
             const float sustain = smoothed_sustain_buffer[sid];
@@ -2234,8 +2246,9 @@ class ENV : RuntimeListener
     inline void update_stage(int sid_, bool force_relese_ = false) noexcept
     {
         const float *smoothed_sustain_buffer =
-            env_data->sustain_smoother.get_smoothed_value_buffer();
-        const float *smoothed_shape_buffer = env_data->shape_smoother.get_smoothed_value_buffer();
+            fixed_sustain ? fixed_sustain : env_data->sustain_smoother.get_smoothed_value_buffer();
+        const float *smoothed_shape_buffer =
+            fixed_shape ? fixed_shape : env_data->shape_smoother.get_smoothed_value_buffer();
         switch (current_stage)
         {
         case TRIGGER_START: // --> ATTACK
@@ -2389,7 +2402,8 @@ class ENV : RuntimeListener
     //==============================================================================
     inline ENV(RuntimeNotifyer *const notifyer_, const MoniqueSynthData *synth_data_,
                ENVData *env_data_, const float *const sine_lookup_, const float *const cos_lookup_,
-               const float *const exp_lookup_) noexcept
+               const float *const exp_lookup_, const float *fixed_sustain_ = nullptr,
+               const float *fixed_shape_ = nullptr) noexcept
         : RuntimeListener(notifyer_), env_osc(notifyer_, sine_lookup_, cos_lookup_, exp_lookup_),
 
           current_stage(END_ENV),
@@ -2397,6 +2411,8 @@ class ENV : RuntimeListener
           synth_data(synth_data_),
 
           last_sustain(0), goes_to_sustain(false), is_sustain(false),
+
+          fixed_sustain(fixed_sustain_), fixed_shape(fixed_shape_),
 
           env_data(env_data_)
     {
@@ -8530,7 +8546,10 @@ bool MoniqueSynthesiserSound::appliesToChannel(int) { return true; }
 //==============================================================================
 void MoniqueSynthData::get_full_adstr(ENVData &env_data_, juce::Array<float> &curve) noexcept
 {
-    ENV env(runtime_notifyer, this, &env_data_, sine_lookup, cos_lookup, exp_lookup);
+    const float sustain = env_data_.sustain;
+    const float shape_value = env_data_.shape;
+    ENV env(runtime_notifyer, this, &env_data_, sine_lookup, cos_lookup, exp_lookup, &sustain,
+            &shape_value);
     env.start_attack();
     const float sample_rate = runtime_notifyer->get_sample_rate();
     int count_sustain = msToSamplesFast(1000, sample_rate);
@@ -8556,12 +8575,14 @@ void MoniqueSynthData::get_full_adstr(ENVData &env_data_, juce::Array<float> &cu
 void MoniqueSynthData::get_full_mfo(LFOData &mfo_data_, juce::Array<float> &curve,
                                     MoniqueSynthData *data_) noexcept
 {
-    LFO mfo(runtime_notifyer, this, &mfo_data_, sine_lookup);
     int count_time =
         runtime_notifyer->get_sample_rate() * 2; // msToSamplesFast( 44100, sample_rate );
     int i = 0;
-    const int blocksize = runtime_notifyer->get_block_size() / 2;
-    float *buffer = new float[blocksize];
+    const int blocksize = juce::jmax(1, runtime_notifyer->get_block_size() / 2);
+    std::vector<float> buffer(blocksize);
+    const std::vector<float> wave(blocksize, mfo_data_.wave);
+    const std::vector<float> offset(blocksize, mfo_data_.phase_shift);
+    LFO mfo(runtime_notifyer, this, &mfo_data_, sine_lookup, wave.data(), offset.data());
     curve.ensureStorageAllocated(count_time + blocksize);
 
     juce::Array<RuntimeInfo::standalone_features::ClockSync::SyncPosPair> clock_sync_information;
@@ -8572,7 +8593,8 @@ void MoniqueSynthData::get_full_mfo(LFOData &mfo_data_, juce::Array<float> &curv
     }
     while (i * blocksize < count_time)
     {
-        mfo.process(buffer, -1, 1, 1 + i * blocksize, blocksize, false, &clock_sync_information);
+        mfo.process(buffer.data(), -1, 1, 1 + i * blocksize, blocksize, false,
+                    &clock_sync_information);
         if (i > 10)
         {
             for (int sid = 0; sid != blocksize; ++sid)
@@ -8582,7 +8604,6 @@ void MoniqueSynthData::get_full_mfo(LFOData &mfo_data_, juce::Array<float> &curv
         }
         i++;
     }
-    delete[] buffer;
 }
 bool MoniqueSynthData::is_key_down(int id) const noexcept
 {
