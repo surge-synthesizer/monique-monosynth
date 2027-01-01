@@ -8315,7 +8315,7 @@ MoniqueSynthesizer::NoteDownStore::NoteDownStore(MoniqueSynthData *const synth_d
         notes_down_order.add(nullptr);
     }
 }
-MoniqueSynthesizer::NoteDownStore::~NoteDownStore() noexcept {}
+MoniqueSynthesizer::NoteDownStore::~NoteDownStore() noexcept { reset(); }
 
 void MoniqueSynthesizer::render_next_block(juce::AudioBuffer<float> &outputAudio,
                                            const juce::MidiBuffer &inputMidi, int startSample,

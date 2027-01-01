@@ -183,6 +183,7 @@ COLD ArrayOfParameters::~ArrayOfParameters() noexcept
     {
         delete parameters[i];
     }
+    delete[] parameters;
 }
 //==============================================================================
 //==============================================================================
@@ -218,6 +219,7 @@ COLD ArrayOfBoolParameters::~ArrayOfBoolParameters() noexcept
     {
         delete parameters[i];
     }
+    delete[] parameters;
 }
 //==============================================================================
 //==============================================================================
@@ -255,6 +257,7 @@ COLD ArrayOfIntParameters::~ArrayOfIntParameters() noexcept
     {
         delete parameters[i];
     }
+    delete[] parameters;
 }
 
 //==============================================================================

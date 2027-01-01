@@ -508,8 +508,10 @@ TEST_CASE("Deleting a program", "[paths][delete]")
         monique.select("BASS 1");
         REQUIRE(monique.data->create_new("MINE"));
         monique.click_delete_program();
-        REQUIRE(monique.question());
+        const juce::Component::SafePointer<juce::Component> question{monique.question()};
+        REQUIRE(question);
         monique.close();
+        REQUIRE_FALSE(question);
         REQUIRE(user_bank.getChildFile("MINE.mlprog").existsAsFile());
     }
 }

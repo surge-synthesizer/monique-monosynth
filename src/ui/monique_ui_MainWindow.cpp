@@ -4514,6 +4514,14 @@ Monique_Ui_Mainwindow::~Monique_Ui_Mainwindow()
     juce::PopupMenu::dismissAllActiveMenus();
 
     message_box.close();
+    // juce leaks an open question when its parent goes first
+    for (int i = getNumChildComponents(); --i >= 0;)
+    {
+        if (auto *question = dynamic_cast<juce::AlertWindow *>(getChildComponent(i)))
+        {
+            delete question;
+        }
+    }
     button_flasher = nullptr;
     clear_record_timer = nullptr;
 
