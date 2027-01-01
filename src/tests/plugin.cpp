@@ -255,3 +255,29 @@ TEST_CASE("Turning the sequencer off ends its note", "[engine]")
     render(*plugin, 400);
     REQUIRE(render(*plugin, 40) < 1e-4f);
 }
+
+TEST_CASE("Changing the glide time during a glide keeps values finite", "[engine]")
+{
+    LinearSmootherMinMax<0, 1> smoother;
+    smoother.reset(48000, 10);
+    smoother.reset_glide_countdown();
+    // the time changes before the first tick
+    smoother.reset_coefficients(48000, 20);
+
+    bool good = true;
+    for (float target : {1.f, 1.f, 0.25f})
+    {
+        for (int i = 0; i < 100; ++i)
+        {
+            const float value = smoother.glide_tick(target);
+            good = good && value >= 0 && value <= 1;
+        }
+        smoother.reset_glide_countdown();
+    }
+    REQUIRE(good);
+    for (int i = 0; i < 2000; ++i)
+    {
+        smoother.glide_tick(0.25f);
+    }
+    REQUIRE(smoother.get_last_value() == 0.25f);
+}
