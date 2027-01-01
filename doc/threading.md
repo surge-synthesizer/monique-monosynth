@@ -61,3 +61,5 @@ These are all JUCE's own. The keyboard one could go if the UI sent its notes thr
 ## Checking
 
 Build with `-DENABLE_TSAN=ON` or `-DENABLE_ASAN=ON` and run `monique-tests`. "Audio can automate while the editor runs" and "Controllers can arrive while the editor learns" are the tests that cover the rules above.
+
+"The editor survives random clicks while audio plays" uses the whole editor with fixed seeds, to catch controls that use something already deleted. CI runs every test under AddressSanitizer on Linux, with a virtual display so the questions open too. It doesn't run ThreadSanitizer.
