@@ -1825,6 +1825,7 @@ COLD MoniqueSynthData::~MoniqueSynthData() noexcept
     lfo_datas.clear();
     osc_datas.clear();
     fm_osc_data = nullptr;
+    delete tuning;
 
     if (id == MASTER)
     {
