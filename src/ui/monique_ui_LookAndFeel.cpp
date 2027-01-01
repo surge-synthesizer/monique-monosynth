@@ -293,11 +293,11 @@ UiLookAndFeel::UiLookAndFeel() noexcept
         standardOutlineColour,
 
         juce::ListBox::backgroundColourId,
-        0xffffffff,
+        0xff000000,
         juce::ListBox::outlineColourId,
         standardOutlineColour,
         juce::ListBox::textColourId,
-        0xff000000,
+        0xffffffff,
 
         juce::Slider::backgroundColourId,
         0x00000000,
@@ -319,7 +319,7 @@ UiLookAndFeel::UiLookAndFeel() noexcept
         0xffff3b00,
 
         juce::ResizableWindow::backgroundColourId,
-        0xff777777,
+        0xff161616,
         // DocumentWindow::textColourId,               0xff000000, // (this is deliberately not set)
 
         juce::AlertWindow::backgroundColourId,
@@ -777,8 +777,19 @@ void UiLookAndFeel::drawToggleButton(juce::Graphics &g, juce::ToggleButton &butt
     float prop_h = 1.f / 25.f * button.getHeight();
     float top = prop_h * 4.f;
     float rect_size = button.getHeight() - top * 2;
-    drawTickBox(g, button, (button.getWidth() - rect_size) / 2, top, rect_size, rect_size,
-                button.getToggleState(), button.isEnabled(), isMouseOverButton, isButtonDown);
+    const bool has_text = button.getButtonText().isNotEmpty();
+    const float left = has_text ? top + 2 : (button.getWidth() - rect_size) / 2;
+    drawTickBox(g, button, left, top, rect_size, rect_size, button.getToggleState(),
+                button.isEnabled(), isMouseOverButton, isButtonDown);
+    if (has_text)
+    {
+        g.setFont(defaultFont);
+        g.setColour(button.findColour(juce::ToggleButton::textColourId));
+        g.drawFittedText(button.getButtonText(),
+                         button.getLocalBounds().translated(0, -1).withTrimmedLeft(
+                             int(left + rect_size + top + 2)),
+                         juce::Justification::centredLeft, 1);
+    }
 }
 
 //==============================================================================
@@ -1229,6 +1240,17 @@ void UiLookAndFeel::drawLabel(juce::Graphics &g, juce::Label &label)
     // only there for screen readers
     if (dynamic_cast<juce::AlertWindow *>(label.getParentComponent()))
     {
+        return;
+    }
+    // these can be as tall as the list they name
+    if (label.findParentComponentOfClass<juce::AudioDeviceSelectorComponent>() &&
+        !dynamic_cast<juce::ComboBox *>(label.getParentComponent()))
+    {
+        g.setFont(defaultFont);
+        g.setColour(juce::Colours::white);
+        g.drawFittedText(label.getText(),
+                         label.getBorderSize().subtractedFrom(label.getLocalBounds()),
+                         label.getJustificationType(), 1);
         return;
     }
 

@@ -17,6 +17,7 @@
 
 #include <catch2/catch2.hpp>
 
+#include <cstdlib>
 #include <memory>
 
 #include "core/monique_core_Datastructures.h"
@@ -72,6 +73,23 @@ struct Editor
 
 const juce::String morph = "Open/Close the morph editor.";
 const juce::String setup = "Open/Close the setup.";
+
+juce::Rectangle<int> painted_area(juce::Component &component)
+{
+    const auto image = component.createComponentSnapshot(component.getLocalBounds(), false, 1.f);
+    juce::RectangleList<int> painted;
+    for (int y = 0; y < image.getHeight(); ++y)
+    {
+        for (int x = 0; x < image.getWidth(); ++x)
+        {
+            if (image.getPixelAt(x, y).getAlpha() > 0)
+            {
+                painted.addWithoutMerging({x, y, 1, 1});
+            }
+        }
+    }
+    return painted.getBounds();
+}
 } // namespace
 
 // address sanitizer is what catches a popup touching a closed panel
@@ -141,5 +159,35 @@ TEST_CASE("Editor opens with or without a display", "[editor]")
         REQUIRE(e.window.getWidth() == int(e.window.original_w * scale));
         REQUIRE(e.window.getHeight() == int(e.window.original_h * scale));
         REQUIRE(look.getAlertWindowButtonHeight() == 30);
+    }
+}
+
+// juce's standalone draws its settings with monique's look and feel
+TEST_CASE("Audio settings can be read", "[editor]")
+{
+    Editor e;
+    SECTION("check boxes show their names")
+    {
+        juce::ToggleButton button;
+        button.setSize(300, 22);
+        const auto unnamed = painted_area(button);
+        REQUIRE(std::abs(unnamed.getCentreX() - 150) < 3);
+
+        button.setButtonText("MIDI KEYBOARD");
+        const auto named = painted_area(button);
+        REQUIRE(named.getX() < 10);
+        REQUIRE(named.getWidth() > 80);
+    }
+    SECTION("names of tall lists are a normal size")
+    {
+        juce::AudioDeviceManager manager;
+        juce::AudioDeviceSelectorComponent settings(manager, 0, 0, 0, 2, true, true, true, false);
+        settings.setSize(500, 550);
+        juce::Label label({}, "Active MIDI inputs:");
+        settings.addAndMakeVisible(label);
+        label.setBounds(0, 0, 150, 140);
+        const auto text = painted_area(label);
+        REQUIRE(text.getHeight() > 5);
+        REQUIRE(text.getHeight() < 20);
     }
 }
