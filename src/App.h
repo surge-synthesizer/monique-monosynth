@@ -218,6 +218,7 @@ template <int num_channels> class mono_AudioSampleBuffer
 
 #define UI_REFRESH_RATE 50 // MS
 #include "core/monique_core_Parameters.h"
+#include "ui/monique_ui_LookAndFeel.h"
 #include "ui/monique_ui_Refresher.h"
 
 // --------------------------------------------------------------------------------------------

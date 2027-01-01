@@ -777,7 +777,7 @@ void Monique_Ui_DualSlider::set_shift_view_mode(bool mode_)
 
 void Monique_Ui_DualSlider::sliderClicked(juce::Slider *s_)
 {
-    if (midi_control_handler->is_waiting_for_param() || midi_control_handler->is_learning())
+    if (IS_MIDI_LEARN)
     {
         sliderValueChanged(s_);
     }

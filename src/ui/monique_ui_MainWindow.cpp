@@ -395,10 +395,7 @@ void Monique_Ui_Mainwindow::show_info_popup(juce::Component *comp_, MIDIControl 
     popup = nullptr;
     if (force_turn_on_)
     {
-        if (!midi_control_handler->is_learning() || !midi_control_handler->is_waiting_for_param())
-        {
-            midi_control_handler->toggle_midi_learn();
-        }
+        midi_control_handler->toggle_midi_learn();
 
         if (!midi_conrtrol_)
         {
@@ -432,7 +429,7 @@ void Monique_Ui_Mainwindow::show_info_popup(juce::Component *comp_, MIDIControl 
         }
     }
 
-    if (midi_control_handler->is_learning() && midi_conrtrol_)
+    if (IS_MIDI_LEARN && midi_conrtrol_)
     {
         popup = std::make_unique<Monique_Ui_MainwindowPopup>(ui_refresher, this, midi_conrtrol_);
         addChildComponent(*popup);
@@ -589,10 +586,8 @@ void Monique_Ui_Mainwindow::show_current_voice_data()
          */
     }
 #else
-    if (button_open_midi_io_settings->getProperties().set(
-            VAR_INDEX_BUTTON_AMP, midi_control_handler->is_waiting_for_param() ? FORCE_RED
-                                  : midi_control_handler->is_learning()        ? FORCE_RED
-                                                                               : TURN_OFF))
+    if (button_open_midi_io_settings->getProperties().set(VAR_INDEX_BUTTON_AMP,
+                                                          IS_MIDI_LEARN ? FORCE_RED : TURN_OFF))
     {
         button_open_midi_io_settings->repaint();
     }
@@ -4532,6 +4527,8 @@ Monique_Ui_Mainwindow::~Monique_Ui_Mainwindow()
 
     ui_refresher->stopTimer();
     ui_refresher->remove_all();
+    midi_control_handler->clear();
+    look_and_feel->show_midi_learn(nullptr);
 
     env_popup = nullptr;
     mfo_popup = nullptr;

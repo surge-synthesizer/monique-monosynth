@@ -197,7 +197,7 @@ COLD MoniqueAudioProcessor::MoniqueAudioProcessor() noexcept
 
         ui_look_and_feel = std::make_unique<UiLookAndFeel>();
         juce::LookAndFeel::setDefaultLookAndFeel(ui_look_and_feel.get());
-        midi_control_handler = std::make_unique<MIDIControlHandler>(ui_look_and_feel.get(), this);
+        midi_control_handler = std::make_unique<MIDIControlHandler>(this);
     }
 
     info = std::make_unique<RuntimeInfo>();

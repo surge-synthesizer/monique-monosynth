@@ -18,6 +18,7 @@
 #ifndef MONO_PARAMETER_H_INCLUDED
 #define MONO_PARAMETER_H_INCLUDED
 
+#include <atomic>
 #include <cmath>
 #include <memory>
 
@@ -467,17 +468,6 @@ inline void Parameter::remove_listener(const ParameterListener *listener_) noexc
 }
 
 // ==============================================================================
-inline void Parameter::notify_value_listeners() noexcept
-{
-    for (int i = 0; i != value_listeners.size(); ++i)
-    {
-        ParameterListener *listener = value_listeners.getUnchecked(i);
-        if (listener != ignore_listener)
-        {
-            listener->parameter_value_changed(this);
-        }
-    }
-}
 inline void Parameter::notify_value_listeners_by_automation() noexcept
 {
     for (int i = 0; i != value_listeners.size(); ++i)
@@ -508,17 +498,6 @@ inline void Parameter::notify_on_load_value_listeners() noexcept
         if (listener != ignore_listener)
         {
             listener->parameter_value_on_load_changed(this);
-        }
-    }
-}
-inline void Parameter::notify_modulation_value_listeners() noexcept
-{
-    for (int i = 0; i != value_listeners.size(); ++i)
-    {
-        ParameterListener *listener = value_listeners.getUnchecked(i);
-        if (listener != ignore_listener)
-        {
-            listener->parameter_modulation_value_changed(this);
         }
     }
 }
@@ -1340,11 +1319,10 @@ static inline void min_max_switch(Parameter *param_) noexcept
 //==============================================================================
 //==============================================================================
 class MoniqueAudioProcessor;
-class MIDIControl : ParameterListener
+class MIDIControl
 {
   public:
     // TODO use from mono_audiodevicemanager
-    // TODO only register listener if is trained!
     enum TYPES
     {
         NOT_SET = -1,
@@ -1355,31 +1333,32 @@ class MIDIControl : ParameterListener
   private:
     friend class MIDIControlHandler;
     friend class Parameter;
-    int midi_number; // NOTES OR CC
-    juce::String is_ctrl_version_of_name;
-    bool is_in_ctrl_mode;
+    // one value, so audio never sees half a change
+    struct Mapping
+    {
+        int midi_number;     // NOTES OR CC
+        int ctrl_version_of; // in all_parameters, or -1
+    };
+    SharedValue<Mapping> mapping;
+    SharedValue<bool> is_in_ctrl_mode;
+    SharedValue<Parameter *> stands_in_for;
+    SharedValue<MoniqueAudioProcessor *> audio_processor;
     Parameter *const owner;
-    MoniqueAudioProcessor *audio_processor;
 
   public:
-    int get_midi_number() const noexcept { return midi_number; }
-    const juce::String &get_is_ctrl_version_of_name() const noexcept
-    {
-        return is_ctrl_version_of_name;
-    }
+    int get_midi_number() const noexcept { return Mapping(mapping).midi_number; }
+    Parameter *get_is_ctrl_version_of() const noexcept;
     bool is_listen_to(int controller_number_) const noexcept
     {
-        return controller_number_ == midi_number;
+        return controller_number_ == get_midi_number();
     }
     bool read_from_if_you_listen(int controller_number_, int controller_value_,
                                  float pickup_offset_) noexcept;
-    bool train(int controller_number_, Parameter *const is_ctrl_version_of_,
-               MoniqueAudioProcessor *audio_processor) noexcept;
-    bool train(int controller_number_, juce::String is_ctrl_version_of_name_,
+    void train(int controller_number_, Parameter *const is_ctrl_version_of_,
                MoniqueAudioProcessor *audio_processor) noexcept;
     bool is_valid_trained() const noexcept
     {
-        return midi_number != -1 && audio_processor != nullptr;
+        return get_midi_number() != -1 && audio_processor != nullptr;
     }
     void send_feedback_only() const noexcept;
     void send_clear_feedback_only() const noexcept;
@@ -1387,15 +1366,15 @@ class MIDIControl : ParameterListener
     void set_ctrl_mode(bool mode_) noexcept;
     bool get_ctrl_mode() const noexcept { return is_in_ctrl_mode; }
 
+    // a popup's controls edit whichever envelope or lfo it is open for
+    void set_stands_in_for(Parameter *param_) noexcept { stands_in_for = param_; }
+
   private:
     // FEEDBACK
-    void start_listen_for_feedback() noexcept;
-    void stop_listen_for_feedback() noexcept;
-    void parameter_value_changed(Parameter *param_) noexcept override;
-    void parameter_value_changed_by_automation(Parameter *param_) noexcept override;
-    void parameter_value_on_load_changed(Parameter *param_) noexcept override;
-    void parameter_modulation_value_changed(Parameter *param_) noexcept override;
+    void owner_value_changed() noexcept;
+    void owner_modulation_changed() noexcept;
 
+    void send_feedback(int value_) const noexcept;
     void send_standard_feedback() const noexcept;
     void send_modulation_feedback() const noexcept;
 
@@ -1408,128 +1387,68 @@ class MIDIControl : ParameterListener
     JUCE_LEAK_DETECTOR(MIDIControl)
 };
 
-class UiLookAndFeel;
+inline void Parameter::notify_value_listeners() noexcept
+{
+    for (int i = 0; i != value_listeners.size(); ++i)
+    {
+        ParameterListener *listener = value_listeners.getUnchecked(i);
+        if (listener != ignore_listener)
+        {
+            listener->parameter_value_changed(this);
+        }
+    }
+    midi_control->owner_value_changed();
+}
+inline void Parameter::notify_modulation_value_listeners() noexcept
+{
+    for (int i = 0; i != value_listeners.size(); ++i)
+    {
+        ParameterListener *listener = value_listeners.getUnchecked(i);
+        if (listener != ignore_listener)
+        {
+            listener->parameter_modulation_value_changed(this);
+        }
+    }
+    midi_control->owner_modulation_changed();
+}
+
+// everything but learn_controller is for the message thread
 class MIDIControlHandler
 {
-    UiLookAndFeel *const ui_look_and_feel;
     MoniqueAudioProcessor *const audio_processor;
 
-    bool is_activated_and_waiting_for_param;
-    Parameter *learning_param;
-    Parameter *learning_ctrl_param;
+    bool learn_mode;
 
-    juce::Array<juce::Component *> learning_comps;
-    juce::Array<MIDIControl *> trained_midi_ctrls_;
-    void add_trained(MIDIControl *midi_ctrl_) noexcept { trained_midi_ctrls_.add(midi_ctrl_); }
-    void remove_trained(MIDIControl *midi_ctrl_) noexcept
+    // in all_parameters, or -1, and one value so audio never takes half a pair
+    struct Candidate
     {
-        trained_midi_ctrls_.removeFirstMatchingValue(midi_ctrl_);
-    }
-    friend class MIDIControl;
-    MIDIControl *get_trained(juce::String &for_first_name_) noexcept
-    {
-        for (int i = 0; i != trained_midi_ctrls_.size(); ++i)
-        {
-            MIDIControl *midi_control = trained_midi_ctrls_.getUnchecked(i);
-            if (midi_control->is_ctrl_version_of_name == for_first_name_)
-            {
-                return midi_control;
-            }
-        }
-
-        return nullptr;
-    }
+        int param;
+        int ctrl_param;
+    };
+    static constexpr Candidate NO_CANDIDATE{-1, -1};
+    std::atomic<Candidate> candidate;
+    static_assert(std::atomic<Candidate>::is_always_lock_free);
 
   public:
     void toggle_midi_learn() noexcept;
-    bool is_waiting_for_param() const noexcept;
-    void set_learn_param(Parameter *param_) noexcept;
-    void set_learn_width_ctrl_param(Parameter *param_, Parameter *ctrl_param_,
-                                    juce::Component *comp_) noexcept;
-    void set_learn_param(Parameter *param_, juce::Component *comp_) noexcept;
-    void set_learn_param(Parameter *param_, juce::Array<juce::Component *> comps_) noexcept;
+    bool is_learn_mode() const noexcept { return learn_mode; }
+    void set_learn_param(Parameter *param_, Parameter *ctrl_param_ = nullptr) noexcept;
     Parameter *is_learning() const noexcept;
-
-    bool handle_incoming_message(int controller_number_) noexcept;
     void clear() noexcept;
+
+    // for audio, true if the controller was for learning and not for playing
+    bool learn_controller(int controller_number_) noexcept;
 
   private:
     friend class MoniqueAudioProcessor;
     friend struct juce::ContainerDeletePolicy<MIDIControlHandler>;
 
   public:
-    COLD MIDIControlHandler(UiLookAndFeel *look_and_feel_,
-                            MoniqueAudioProcessor *const audio_processor_) noexcept;
+    COLD MIDIControlHandler(MoniqueAudioProcessor *const audio_processor_) noexcept;
     COLD ~MIDIControlHandler() noexcept;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MIDIControlHandler)
 };
-
-inline bool MIDIControlHandler::is_waiting_for_param() const noexcept
-{
-    return is_activated_and_waiting_for_param;
-}
-
-#include "ui/monique_ui_LookAndFeel.h"
-#define IS_MIDI_LEARN                                                                              \
-    midi_control_handler->is_waiting_for_param() || midi_control_handler->is_learning()
-
-#define IF_MIDI_LEARN__HANDLE(param)                                                               \
-    if (IS_MIDI_LEARN)                                                                             \
-    {                                                                                              \
-        midi_control_handler->set_learn_param(param);                                              \
-    }
-#define IF_MIDI_LEARN__HANDLE__AND_UPDATE_COMPONENT(param, component_)                             \
-    if (IS_MIDI_LEARN)                                                                             \
-    {                                                                                              \
-        midi_control_handler->set_learn_param(param, component_);                                  \
-    }
-#define IF_MIDI_LEARN__HANDLE_TWO_PARAMS__AND_UPDATE_COMPONENT(param, param_ctrl, component_)      \
-    if (IS_MIDI_LEARN)                                                                             \
-    {                                                                                              \
-        midi_control_handler->set_learn_width_ctrl_param(param, param_ctrl, component_);           \
-    }
-#define SET_COMPONENT_TO_MIDI_LEARN(comp, ui_look_and_feel_)                                       \
-    {                                                                                              \
-        juce::MessageManagerLock mmLock;                                                           \
-        ui_look_and_feel_->midi_learn_comp = comp;                                                 \
-        comp->repaint();                                                                           \
-    }
-#define UNSET_COMPONENT_MIDI_LEARN(comp, ui_look_and_feel_)                                        \
-    {                                                                                              \
-        juce::MessageManagerLock mmLock;                                                           \
-        ui_look_and_feel_->midi_learn_comp = nullptr;                                              \
-        comp->repaint();                                                                           \
-    }
-
-//==============================================================================
-//==============================================================================
-//==============================================================================
-// FILE IO (MIDI)
-static inline void write_midi_to(juce::XmlElement &xml_, const Parameter *param_) noexcept
-{
-    const ParameterInfo &info = param_->get_info();
-    if (param_->midi_control->get_midi_number() != -1)
-    {
-        xml_.setAttribute(info.name + "_MIDI_NR", param_->midi_control->get_midi_number());
-    }
-    if (param_->midi_control->get_is_ctrl_version_of_name() != "")
-    {
-        xml_.setAttribute(info.name + "_MIDI_CTRL",
-                          param_->midi_control->get_is_ctrl_version_of_name());
-    }
-}
-static inline void read_midi_from(const juce::XmlElement &xml_, Parameter *param_,
-                                  MoniqueAudioProcessor *midi_device_manager_) noexcept
-{
-    const ParameterInfo &info = param_->get_info();
-    const int number = xml_.getIntAttribute(info.name + "_MIDI_NR", -1);
-    if (number != -1)
-    {
-        const juce::String ctrl = xml_.getStringAttribute(info.name + "_MIDI_CTRL", "");
-        param_->midi_control->train(number, ctrl, midi_device_manager_);
-    }
-}
 
 //==============================================================================
 //==============================================================================

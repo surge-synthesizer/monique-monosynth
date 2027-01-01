@@ -16,6 +16,7 @@
 */
 
 #include "monique_ui_Refresher.h"
+#include "monique_ui_LookAndFeel.h"
 
 //==============================================================================
 
@@ -24,7 +25,11 @@ Monique_Ui_Refresher::~Monique_Ui_Refresher() noexcept {}
 //==============================================================================
 void Monique_Ui_Refresher::timerCallback()
 {
-    // MessageManagerLock mmLock;
+    if (!midi_control_handler->is_learning())
+    {
+        look_and_feel->show_midi_learn(nullptr);
+    }
+
     for (int i = 0; i != refreshables.size(); ++i)
     {
         refreshables.getUnchecked(i)->refresh();
@@ -63,4 +68,11 @@ Monique_Ui_Refreshable::~Monique_Ui_Refreshable() noexcept { ui_refresher->remov
 Monique_Ui_Mainwindow *Monique_Ui_Refreshable::get_editor() noexcept
 {
     return ui_refresher->editor;
+}
+
+void Monique_Ui_Refreshable::start_midi_learn(juce::Component *comp_, Parameter *param_,
+                                              Parameter *ctrl_param_) noexcept
+{
+    midi_control_handler->set_learn_param(param_, ctrl_param_);
+    look_and_feel->show_midi_learn(comp_);
 }

@@ -449,7 +449,6 @@ UiLookAndFeel::UiLookAndFeel() noexcept
     };
 
     show_values_always = false;
-    midi_learn_comp = nullptr;
 
     for (int i = 0; i < juce::numElementsInArray(standardColours); i += 2)
         setColour((int)standardColours[i], juce::Colour((std::uint32_t)standardColours[i + 1]));
@@ -463,6 +462,21 @@ UiLookAndFeel::UiLookAndFeel() noexcept
     // Font(Typeface::createSystemTypefaceFor(BinaryData::Tahoma_ttf,BinaryData::Tahoma_ttfSize));
     // defaultFont =
     // Font(Typeface::createSystemTypefaceFor(BinaryData::Segoe,BinaryData::SegoeSize));
+}
+void UiLookAndFeel::show_midi_learn(juce::Component *comp_) noexcept
+{
+    if (midi_learn_comp != comp_)
+    {
+        if (midi_learn_comp)
+        {
+            midi_learn_comp->repaint();
+        }
+        midi_learn_comp = comp_;
+        if (comp_)
+        {
+            comp_->repaint();
+        }
+    }
 }
 UiLookAndFeel::~UiLookAndFeel() noexcept {}
 

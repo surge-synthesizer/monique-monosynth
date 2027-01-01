@@ -30,7 +30,6 @@ class Monique_Ui_ENVPopup : public juce::Component,
                             public Monique_Ui_Refreshable,
                             public juce::DropShadower,
                             public juce::Timer,
-                            public ParameterListener,
                             public juce::Slider::Listener,
                             public juce::Label::Listener,
                             public juce::Button::Listener
@@ -83,7 +82,6 @@ class Monique_Ui_ENVPopup : public juce::Component,
     void mouseWheelMove(const juce::MouseEvent &event, const juce::MouseWheelDetails &) override;
     void mouseMagnify(const juce::MouseEvent &event, float) override;
 
-    void parameter_value_changed(Parameter *param_) noexcept override;
     void sliderClicked(juce::Slider *s_) /*override */;
 
     void paint(juce::Graphics &g) override;

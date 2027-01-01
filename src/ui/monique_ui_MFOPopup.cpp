@@ -31,7 +31,6 @@ void Monique_Ui_MFOPopup::timerCallback()
     if (++callbacks > 9)
         stopTimer();
 
-    juce::MessageManagerLock mmLock;
     repaint(plotter->getBounds().getX() - 1, plotter->getBounds().getY() - 1,
             plotter->getBounds().getWidth() + 2, plotter->getBounds().getHeight() + 2);
 }
@@ -169,21 +168,6 @@ void Monique_Ui_MFOPopup::mouseWheelMove(const juce::MouseEvent &event,
     mouseDown(event);
 }
 void Monique_Ui_MFOPopup::mouseMagnify(const juce::MouseEvent &event, float) { mouseDown(event); }
-void Monique_Ui_MFOPopup::parameter_value_changed(Parameter *param_) noexcept
-{
-    if (param_ == &ui_refresher->synth_data->midi_lfo_wave)
-    {
-        mfo_data->wave = param_->get_value();
-    }
-    else if (param_ == &ui_refresher->synth_data->midi_lfo_speed)
-    {
-        mfo_data->speed = param_->get_value();
-    }
-    else if (param_ == &ui_refresher->synth_data->midi_lfo_offset)
-    {
-        mfo_data->phase_shift = param_->get_value();
-    }
-}
 void Monique_Ui_MFOPopup::sliderClicked(juce::Slider *s_)
 {
     if (IS_MIDI_LEARN)
@@ -387,16 +371,16 @@ Monique_Ui_MFOPopup::Monique_Ui_MFOPopup(Monique_Ui_Refresher *ui_refresher_,
     setSize (540, 190);
 
     */
-    ui_refresher_->synth_data->midi_lfo_wave.register_listener(this);
-    ui_refresher_->synth_data->midi_lfo_speed.register_listener(this);
-    ui_refresher_->synth_data->midi_lfo_offset.register_listener(this);
+    synth_data->midi_lfo_wave.midi_control->set_stands_in_for(&mfo_data->wave);
+    synth_data->midi_lfo_speed.midi_control->set_stands_in_for(&mfo_data->speed);
+    synth_data->midi_lfo_offset.midi_control->set_stands_in_for(&mfo_data->phase_shift);
 }
 
 Monique_Ui_MFOPopup::~Monique_Ui_MFOPopup()
 {
-    ui_refresher->synth_data->midi_lfo_wave.remove_listener(this);
-    ui_refresher->synth_data->midi_lfo_speed.remove_listener(this);
-    ui_refresher->synth_data->midi_lfo_offset.remove_listener(this);
+    synth_data->midi_lfo_wave.midi_control->set_stands_in_for(nullptr);
+    synth_data->midi_lfo_speed.midi_control->set_stands_in_for(nullptr);
+    synth_data->midi_lfo_offset.midi_control->set_stands_in_for(nullptr);
 
     parent->show_info_popup(nullptr, nullptr);
 

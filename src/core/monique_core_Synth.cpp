@@ -7900,52 +7900,23 @@ void MoniqueSynthesizer::handleController(int midiChannel, int cc_number_, int c
         break;
     default:
     {
-        Parameter *const learing_param = midi_control_handler->is_learning();
-        juce::Array<Parameter *> &paramters = synth_data->get_all_parameters();
-
         if (cc_number_ == -99)
         {
             cc_number_ = 0; // WE NOW USE PROGRAM CHANGE
         }
 
-        // CONTROL
-        if (!learing_param)
+        const int controller_number = midiChannel == 2 ? cc_number_ + 128 : cc_number_;
+        if (midi_control_handler->learn_controller(controller_number))
         {
-            for (int i = 0; i != paramters.size(); ++i)
-            {
-                Parameter *const param = paramters.getUnchecked(i);
-                if (param->midi_control->read_from_if_you_listen(
-                        midiChannel == 2 ? cc_number_ + 128 : cc_number_, cc_value_,
-                        synth_data->midi_pickup_offset))
-                {
-                    break;
-                }
-            }
+            break;
         }
-        // TRAIN
-        else
+
+        for (Parameter *const param : synth_data->get_all_parameters())
         {
-            if (midi_control_handler->handle_incoming_message(midiChannel == 2 ? cc_number_ + 128
-                                                                               : cc_number_))
+            if (param->midi_control->read_from_if_you_listen(controller_number, cc_value_,
+                                                             synth_data->midi_pickup_offset))
             {
-                // CLEAR SIBLINGS IF WE HAVE SOMETHING SUCCESSFUL TRAINED
-                juce::String learning_param_name = learing_param->get_info().name;
-                for (int i = 0; i != paramters.size(); ++i)
-                {
-                    Parameter *const param = paramters.getUnchecked(i);
-                    if (param != learing_param)
-                    {
-                        if (param->midi_control->get_is_ctrl_version_of_name() !=
-                            learning_param_name)
-                        {
-                            if (param->midi_control->is_listen_to(
-                                    midiChannel == 2 ? cc_number_ + 128 : cc_number_))
-                            {
-                                param->midi_control->clear();
-                            }
-                        }
-                    }
-                }
+                break;
             }
         }
     }

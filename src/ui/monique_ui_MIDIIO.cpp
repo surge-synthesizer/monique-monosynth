@@ -40,9 +40,7 @@ void Monique_Ui_MidiIO::refresh() noexcept
         update_combo_boxed();
     }
 
-    TURN_BUTTON_ON_OR_OFF(button_midi_learn, midi_control_handler->is_waiting_for_param() ? true
-                                             : midi_control_handler->is_learning()        ? true
-                                                                                          : false);
+    TURN_BUTTON_ON_OR_OFF(button_midi_learn, IS_MIDI_LEARN);
 }
 void Monique_Ui_MidiIO::update_combo_boxed()
 {

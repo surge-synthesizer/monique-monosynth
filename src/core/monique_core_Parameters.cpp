@@ -15,7 +15,7 @@
 ** open source in December 2021.
 */
 
-#include "monique_core_Parameters.h"
+#include "App.h"
 
 #include <sst/basic-blocks/params/ParamMetadata.h>
 
@@ -334,29 +334,32 @@ inline void ChangeParamOverTime::change() noexcept
 //==============================================================================
 
 // ==============================================================================
-MIDIControl::MIDIControl(Parameter *const owner_)
-    : is_in_ctrl_mode(false), owner(owner_), audio_processor(nullptr)
-{
-    midi_number = -1;
-    is_ctrl_version_of_name = "";
-}
+MIDIControl::MIDIControl(Parameter *const owner_) : mapping(Mapping{-1, -1}), owner(owner_) {}
 MIDIControl::~MIDIControl() {}
+
+Parameter *MIDIControl::get_is_ctrl_version_of() const noexcept
+{
+    const int index = Mapping(mapping).ctrl_version_of;
+    MoniqueAudioProcessor *const processor = audio_processor;
+    if (index == -1 || !processor)
+    {
+        return nullptr;
+    }
+    return processor->get_synth_data()->get_all_parameters().getUnchecked(index);
+}
 
 void MIDIControl::clear()
 {
-    audio_processor->midi_control_handler->remove_trained(this);
-    stop_listen_for_feedback();
     send_clear_feedback_only();
-
-    audio_processor = nullptr;
-    midi_number = -1;
-    is_ctrl_version_of_name = "";
+    mapping = Mapping{-1, -1};
 }
 
 bool MIDIControl::read_from_if_you_listen(int controller_number_, int controller_value_,
                                           float pickup_offset_) noexcept
 {
     bool success = false;
+    const auto [midi_number, ctrl_version_of] = Mapping(mapping);
+    const bool is_ctrl_version = ctrl_version_of != -1;
     {
         if (midi_number == controller_number_ && controller_number_ < 128)
         {
@@ -396,20 +399,15 @@ bool MIDIControl::read_from_if_you_listen(int controller_number_, int controller
             {
                 if (is_in_ctrl_mode)
                 {
-                    if (is_ctrl_version_of_name != "")
+                    if (is_ctrl_version)
                     {
-                        if (MIDIControl *midi_control =
-                                audio_processor->midi_control_handler->get_trained(
-                                    is_ctrl_version_of_name))
+                        float current_value = get_percent_value(owner);
+                        // PICKUP
+                        if (current_value + pickup_offset_ >= value &&
+                            current_value - pickup_offset_ <= value)
                         {
-                            float current_value = get_percent_value(midi_control->owner);
-                            // PICKUP
-                            if (current_value + pickup_offset_ >= value &&
-                                current_value - pickup_offset_ <= value)
-                            {
-                                set_percent_value(midi_control->owner, value);
-                                success = true;
-                            }
+                            set_percent_value(owner, value);
+                            success = true;
                         }
                     }
                     else if (has_modulation(owner))
@@ -427,7 +425,7 @@ bool MIDIControl::read_from_if_you_listen(int controller_number_, int controller
                 }
                 else
                 {
-                    if (is_ctrl_version_of_name == "")
+                    if (!is_ctrl_version)
                     {
                         float current_value = get_percent_value(owner);
                         // PICKUP
@@ -458,95 +456,33 @@ bool MIDIControl::read_from_if_you_listen(int controller_number_, int controller
 
     return success;
 }
-bool MIDIControl::train(int controller_number_, Parameter *const is_ctrl_version_of_,
+void MIDIControl::train(int controller_number_, Parameter *const is_ctrl_version_of_,
                         MoniqueAudioProcessor *audio_processor_) noexcept
 {
     send_clear_feedback_only();
     audio_processor = audio_processor_;
-
-    bool success = false;
-    {
-        midi_number = controller_number_;
-        if (is_ctrl_version_of_)
-        {
-            is_ctrl_version_of_name = is_ctrl_version_of_->get_info().name;
-        }
-        else
-        {
-            is_ctrl_version_of_name = "";
-        }
-
-        success = true;
-    }
-
-    if (success)
-    {
-        audio_processor->midi_control_handler->add_trained(this);
-        send_feedback_only();
-        start_listen_for_feedback();
-    }
-    else
-    {
-        stop_listen_for_feedback();
-        audio_processor->midi_control_handler->remove_trained(this);
-    }
-
-    return success;
+    mapping = Mapping{
+        controller_number_,
+        is_ctrl_version_of_
+            ? audio_processor_->get_synth_data()->get_all_parameters().indexOf(is_ctrl_version_of_)
+            : -1};
+    send_feedback_only();
 }
-bool MIDIControl::train(int controller_number_, juce::String is_ctrl_version_of_name_,
-                        MoniqueAudioProcessor *audio_processor_) noexcept
+
+void MIDIControl::owner_value_changed() noexcept
 {
-    send_clear_feedback_only();
-    audio_processor = audio_processor_;
-
-    midi_number = controller_number_;
-    is_ctrl_version_of_name = is_ctrl_version_of_name_;
-
-    if (is_valid_trained())
+    if (Parameter *const param = stands_in_for)
     {
-        audio_processor->midi_control_handler->add_trained(this);
-        send_feedback_only();
-        start_listen_for_feedback();
+        param->set_value(owner->get_value());
     }
-    else
-    {
-        stop_listen_for_feedback();
-        audio_processor->midi_control_handler->remove_trained(this);
-    }
-    return true;
-}
 
-void MIDIControl::start_listen_for_feedback() noexcept { owner->register_listener(this); }
-void MIDIControl::stop_listen_for_feedback() noexcept { owner->remove_listener(this); }
-
-void MIDIControl::parameter_value_changed(Parameter *param_) noexcept
-{
-    const bool is_ctrl_version_of = is_ctrl_version_of_name != "";
-    if (type_of(param_) == IS_BOOL)
+    const bool is_ctrl_version = Mapping(mapping).ctrl_version_of != -1;
+    if (is_ctrl_version == is_in_ctrl_mode)
     {
-        bool do_send =
-            (!is_ctrl_version_of && !is_in_ctrl_mode) || ((is_ctrl_version_of && is_in_ctrl_mode));
-        //|| &(GET_DATA( synth_data ).ctrl) == param_ );
-        if (do_send)
-        {
-            send_standard_feedback();
-        }
-    }
-    {
-        bool do_send =
-            (!is_ctrl_version_of && !is_in_ctrl_mode) || (is_ctrl_version_of && is_in_ctrl_mode);
-        if (do_send)
-        {
-            send_standard_feedback();
-        }
+        send_standard_feedback();
     }
 }
-void MIDIControl::parameter_value_changed_by_automation(Parameter *param_) noexcept {}
-void MIDIControl::parameter_value_on_load_changed(Parameter *param_) noexcept
-{
-    // parameter_value_changed( param_ );
-}
-void MIDIControl::parameter_modulation_value_changed(Parameter *param_) noexcept
+void MIDIControl::owner_modulation_changed() noexcept
 {
     if (is_in_ctrl_mode)
     {
@@ -558,12 +494,8 @@ void MIDIControl::send_feedback_only() const noexcept
 {
     if (is_valid_trained())
     {
-        bool is_ctrl_version_of = is_ctrl_version_of_name != "";
-        if (!is_ctrl_version_of && !is_in_ctrl_mode)
-        {
-            send_standard_feedback();
-        }
-        else if (is_ctrl_version_of && is_in_ctrl_mode)
+        const bool is_ctrl_version = Mapping(mapping).ctrl_version_of != -1;
+        if (is_ctrl_version == is_in_ctrl_mode)
         {
             send_standard_feedback();
         }
@@ -575,9 +507,11 @@ void MIDIControl::send_feedback_only() const noexcept
 }
 void MIDIControl::send_clear_feedback_only() const noexcept
 {
-    if (is_valid_trained())
+    const int midi_number = get_midi_number();
+    MoniqueAudioProcessor *const processor = audio_processor;
+    if (midi_number != -1 && processor)
     {
-        audio_processor->clear_feedback_message(midi_number);
+        processor->clear_feedback_message(midi_number);
     }
 }
 
@@ -588,43 +522,40 @@ void MIDIControl::set_ctrl_mode(bool mode_) noexcept
     send_feedback_only();
 }
 
+void MIDIControl::send_feedback(int value_) const noexcept
+{
+    const int midi_number = get_midi_number();
+    MoniqueAudioProcessor *const processor = audio_processor;
+    if (midi_number != -1 && processor)
+    {
+        processor->send_feedback_message(midi_number, value_);
+    }
+}
 inline void MIDIControl::send_standard_feedback() const noexcept
 {
-    if (is_valid_trained())
+    if (type_of(owner) != IS_BOOL)
     {
-        if (type_of(owner) == IS_BOOL)
-        {
-            if (owner->get_info().is_inverted)
-            {
-                audio_processor->send_feedback_message(midi_number, owner->get_value() ? 0 : 127);
-            }
-            else
-            {
-                audio_processor->send_feedback_message(midi_number, owner->get_value() * 127);
-            }
-        }
-        else
-        {
-            audio_processor->send_feedback_message(midi_number,
-                                                   std::floor(127.0f * get_percent_value(owner)));
-        }
+        send_feedback(std::floor(127.0f * get_percent_value(owner)));
+    }
+    else if (owner->get_info().is_inverted)
+    {
+        send_feedback(owner->get_value() ? 0 : 127);
+    }
+    else
+    {
+        send_feedback(owner->get_value() * 127);
     }
 }
 inline void MIDIControl::send_modulation_feedback() const noexcept
 {
-    if (is_valid_trained())
-    {
-        audio_processor->send_feedback_message(
-            midi_number, std::floor(127.0f * (owner->get_modulation_amount() * 0.5f + 1.0f)));
-    }
+    send_feedback(std::floor(127.0f * (owner->get_modulation_amount() * 0.5f + 1.0f)));
 }
 // ==============================================================================
 // ==============================================================================
 // ==============================================================================
 // ==============================================================================
-COLD MIDIControlHandler::MIDIControlHandler(UiLookAndFeel *look_and_feel_,
-                                            MoniqueAudioProcessor *const audio_processor_) noexcept
-    : ui_look_and_feel(look_and_feel_), audio_processor(audio_processor_)
+COLD MIDIControlHandler::MIDIControlHandler(MoniqueAudioProcessor *const audio_processor_) noexcept
+    : audio_processor(audio_processor_)
 {
     clear();
 }
@@ -634,83 +565,55 @@ COLD MIDIControlHandler::~MIDIControlHandler() noexcept {}
 // ==============================================================================
 void MIDIControlHandler::toggle_midi_learn() noexcept
 {
-    bool tmp_activated = is_activated_and_waiting_for_param;
-    bool tmp_learning = learning_param;
+    const bool was_on = learn_mode;
     clear();
-    is_activated_and_waiting_for_param = !(tmp_activated || tmp_learning);
+    learn_mode = !was_on;
 }
 
-void MIDIControlHandler::set_learn_param(Parameter *param_) noexcept
+void MIDIControlHandler::set_learn_param(Parameter *param_, Parameter *ctrl_param_) noexcept
 {
-    clear();
-
-    learning_param = param_;
+    const auto &params = audio_processor->get_synth_data()->get_all_parameters();
+    learn_mode = true;
+    candidate = Candidate{params.indexOf(param_), ctrl_param_ ? params.indexOf(ctrl_param_) : -1};
 }
-void MIDIControlHandler::set_learn_width_ctrl_param(Parameter *param_, Parameter *ctrl_param_,
-                                                    juce::Component *comp_) noexcept
+Parameter *MIDIControlHandler::is_learning() const noexcept
 {
-    clear();
-
-    learning_param = param_;
-    learning_ctrl_param = ctrl_param_;
-
-    learning_comps.add(comp_);
-    SET_COMPONENT_TO_MIDI_LEARN(comp_, ui_look_and_feel)
+    const int index = candidate.load().param;
+    return index == -1
+               ? nullptr
+               : audio_processor->get_synth_data()->get_all_parameters().getUnchecked(index);
 }
-void MIDIControlHandler::set_learn_param(Parameter *param_, juce::Component *comp_) noexcept
+bool MIDIControlHandler::learn_controller(int controller_number_) noexcept
 {
-    clear();
-
-    learning_param = param_;
-    learning_ctrl_param = nullptr;
-
-    learning_comps.add(comp_);
-    SET_COMPONENT_TO_MIDI_LEARN(comp_, ui_look_and_feel)
-}
-void MIDIControlHandler::set_learn_param(Parameter *param_,
-                                         juce::Array<juce::Component *> comps_) noexcept
-{
-    clear();
-
-    learning_param = param_;
-
-    learning_comps = comps_;
-    for (int i = 0; i != learning_comps.size(); ++i)
+    const auto [index, ctrl_index] = candidate.exchange(NO_CANDIDATE);
+    if (index == -1)
     {
-        SET_COMPONENT_TO_MIDI_LEARN(learning_comps[i], ui_look_and_feel);
-    }
-}
-Parameter *MIDIControlHandler::is_learning() const noexcept { return learning_param; }
-bool MIDIControlHandler::handle_incoming_message(int controller_number_) noexcept
-{
-    bool success = false;
-    if (learning_param)
-    {
-        if (learning_param->midi_control->train(controller_number_, nullptr, audio_processor))
-        {
-            success = true;
-        }
-        if (learning_ctrl_param)
-        {
-            learning_ctrl_param->midi_control->train(controller_number_, learning_param,
-                                                     audio_processor);
-        }
-
-        clear();
-        is_activated_and_waiting_for_param = true;
+        return false;
     }
 
-    return success;
+    const auto &params = audio_processor->get_synth_data()->get_all_parameters();
+    Parameter *const learned = params.getUnchecked(index);
+
+    // one controller moves one control
+    for (Parameter *const param : params)
+    {
+        if (param != learned && param->midi_control->is_listen_to(controller_number_) &&
+            MIDIControl::Mapping(param->midi_control->mapping).ctrl_version_of != index)
+        {
+            param->midi_control->clear();
+        }
+    }
+
+    learned->midi_control->train(controller_number_, nullptr, audio_processor);
+    if (ctrl_index != -1)
+    {
+        params.getUnchecked(ctrl_index)
+            ->midi_control->train(controller_number_, learned, audio_processor);
+    }
+    return true;
 }
 void MIDIControlHandler::clear() noexcept
 {
-    learning_param = nullptr;
-    learning_ctrl_param = nullptr;
-    is_activated_and_waiting_for_param = false;
-
-    for (int i = 0; i != learning_comps.size(); ++i)
-    {
-        UNSET_COMPONENT_MIDI_LEARN(learning_comps[i], ui_look_and_feel)
-    }
-    learning_comps.clearQuick();
+    learn_mode = false;
+    candidate = NO_CANDIDATE;
 }
