@@ -371,3 +371,70 @@ TEST_CASE("The editor sees the running voice", "[visuals]")
     }
     REQUIRE(steps.size() == SUM_ENV_ARP_STEPS);
 }
+
+TEST_CASE("The envelope and LFO curves show their settings", "[visuals]")
+{
+    Playing p;
+    auto &data = *p.monique.get_synth_data();
+    auto &env = *data.env_data;
+    auto &lfo = *data.mfo_datas[0];
+    const auto env_curve = [&] {
+        juce::Array<float> curve;
+        data.get_full_adstr(env, curve);
+        return curve;
+    };
+    const auto lfo_curve = [&] {
+        juce::Array<float> curve;
+        data.get_full_mfo(lfo, curve, &data);
+        return curve;
+    };
+
+    SECTION("without audio to smooth them")
+    {
+        env.sustain_time = 1.f;
+        for (const float sustain : {0.3f, 0.7f})
+        {
+            env.sustain = sustain;
+            const auto curve = env_curve();
+            const auto held = std::count_if(curve.begin(), curve.end(), [&](float amp) {
+                return std::abs(amp - sustain) < 1e-4f;
+            });
+            REQUIRE(held > sample_rate / 2);
+        }
+
+        env.shape = -1.f;
+        const auto one_shape = env_curve();
+        env.shape = 1.f;
+        REQUIRE(env_curve() != one_shape);
+
+        lfo.wave = 0.f;
+        lfo.phase_shift = 0.f;
+        const auto sine = lfo_curve();
+        lfo.phase_shift = 0.5f;
+        REQUIRE(lfo_curve() != sine);
+        lfo.wave = 1.f;
+        const auto square = lfo_curve();
+        const auto at_an_end = [](float amp) { return amp < 0.05f || amp > 0.95f; };
+        REQUIRE(std::count_if(square.begin(), square.end(), at_an_end) > square.size() * 0.95);
+    }
+    // the thread sanitizer is what catches a curve reading audio's buffers
+    SECTION("while audio runs")
+    {
+        std::atomic<bool> stop{false};
+        std::thread audio([&] {
+            while (!stop)
+            {
+                p.render(1);
+            }
+        });
+        for (int i = 0; i < 20; ++i)
+        {
+            env.sustain = float(i % 5) / 5.f;
+            lfo.wave = float(i % 3) / 2.f;
+            env_curve();
+            lfo_curve();
+        }
+        stop = true;
+        audio.join();
+    }
+}

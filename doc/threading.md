@@ -29,6 +29,10 @@ Each mapping is one atomic too: the controller's number, and the index of the fr
 
 Cancelling, or closing the editor, empties the atomic. If a controller arrives at the same moment, whichever gets there first wins. The envelope and LFO popups have controls that edit whichever envelope or LFO is open. Each has an atomic pointer to the real parameter, so a controller reaches it without audio knowing about the popup.
 
+### Envelope and LFO curves
+
+The popups draw their curves by running a real envelope or LFO on the UI thread. Audio owns the smoothed values those normally read, so the drawing passes in the parameters' own values instead. The curve shows the settings. It follows a morph moved by hand, but not one the sequencer is driving, because audio keeps that in its smoothed values.
+
 ## What this doesn't give you
 
 - **`SharedValue` orders nothing.** Reading two of them can give one old value and one new one. That is fine for a slider or a level. Where one value announces others, use a `std::atomic` with its default ordering, as `changed_programm` does.
