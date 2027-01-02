@@ -8,6 +8,7 @@ target_sources(monique-tests PRIVATE
     paths.cpp
     plugin.cpp
     text.cpp
+    timing.cpp
     visuals.cpp
     ${MONIQUE_SOURCES}
 )

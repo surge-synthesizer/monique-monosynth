@@ -116,6 +116,7 @@ class MoniqueSynthesiserVoice : public juce::SynthesiserVoice
     bool was_soft_pedal_down_on_note_start;
     bool is_sustain_pedal_down;
     bool stopped_and_sustain_pedal_was_down;
+    float played_velocity;
     float current_velocity;
     int current_step;
     int current_running_arp_step;
