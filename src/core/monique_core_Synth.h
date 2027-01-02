@@ -122,7 +122,6 @@ class MoniqueSynthesiserVoice : public juce::SynthesiserVoice
     int current_step;
     int current_running_arp_step;
     bool an_arp_note_is_already_running;
-    int sample_position_for_restart_arp;
 
     //==============================================================================
     bool canPlaySound(juce::SynthesiserSound *) override { return true; }

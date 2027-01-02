@@ -5617,7 +5617,7 @@ class ArpSequencer : public RuntimeListener
             const float samples_per_step = 1.0f / steps_per_sample;
             samples_offset = floor(samples_per_step / multi);
         }
-        std::int64_t sync_sample_pos = samples_since_start + start_sample_ + samples_offset;
+        std::int64_t sync_sample_pos = samples_since_start + start_sample_ + samples_offset - 1;
         std::int64_t step = next_step_on_hold;
         step_at_sample_current_buffer = -1;
 
@@ -5755,10 +5755,6 @@ class ArpSequencer : public RuntimeListener
         return step_at_sample_current_buffer != -1;
     }
     inline bool current_step_is_enabled() const noexcept { return data->step[get_current_step()]; }
-    inline bool last_found_step_is_enabled() const noexcept
-    {
-        return found_last_process_a_step() && current_step_is_enabled();
-    }
     inline void reset() noexcept
     {
         current_step = 0;
@@ -5832,7 +5828,7 @@ COLD MoniqueSynthesiserVoice::MoniqueSynthesiserVoice(MoniqueAudioProcessor *con
       is_sustain_pedal_down(false), stopped_and_sustain_pedal_was_down(false),
 
       played_velocity(0), current_velocity(0), current_step(0), current_running_arp_step(0),
-      an_arp_note_is_already_running(false), sample_position_for_restart_arp(-1)
+      an_arp_note_is_already_running(false)
 {
 #ifdef JUCE_DEBUG
     std::cout << "MONIQUE: init BUFFERS's" << std::endl;
@@ -6878,7 +6874,7 @@ void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_bu
 {
     int count_start_sample = start_sample_;
     int counted_samples = num_samples_;
-    bool is_a_step = false;
+    int started_step = -1;
     const bool connect = synth_data->arp_sequencer_data->connect;
     bool is_arp_on = synth_data->arp_sequencer_data->is_on ||
                      (synth_data->keep_arp_always_on && !synth_data->keep_arp_always_off);
@@ -6889,42 +6885,29 @@ void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_bu
     while (counted_samples > 0)
     {
         // SEARCH FOR STEPS (16ths) IN THE CURRENT BUFFER RANGE
-        int samples_to_next_arp_step_in_this_buffer =
+        const int samples_to_next_step =
             arp_sequencer->process_samples_to_next_step(count_start_sample, counted_samples);
-        counted_samples -= samples_to_next_arp_step_in_this_buffer;
 
-        // RENDER THE NEXT BLOCK
-        int step_id = arp_sequencer->get_current_step();
-
-        // FORCE AN ARP RESTART
-        if (sample_position_for_restart_arp > -1)
+        // what comes before the step still belongs to the last one
+        if (samples_to_next_step > 0)
         {
-            if (step_id == 0)
-            {
-                start_internal(current_note, played_velocity, counted_samples + start_sample_,
-                               false);
-                an_arp_note_is_already_running = true;
-                sample_position_for_restart_arp = -1;
-            }
+            render_block(output_buffer_, started_step, arp_sequencer->get_current_absolute_step(),
+                         count_start_sample, samples_to_next_step);
+            started_step = -1;
         }
-        else if (is_arp_on && current_note == -1)
-        {
-            // current_note = arp_info.current_note != -1 ? arp_info.current_note :
-            // 60+synth_data->note_offset.get_value()-24; current_velocity =
-            // arp_info.current_velocity != 0 ? arp_info.current_velocity : 1;
+        count_start_sample += samples_to_next_step;
+        counted_samples -= samples_to_next_step;
 
-            // AUTO START
-            {
-                // current_note = 60+synth_data->note_offset.get_value()-24;
-                // current_velocity = 1;
-            }
+        if (!arp_sequencer->found_last_process_a_step())
+        {
+            continue;
         }
 
         // HANDLE RETIGGERS
-        is_a_step = arp_sequencer->found_last_process_a_step();
-        bool is_step_enabled = arp_sequencer->last_found_step_is_enabled();
-        if (is_a_step && an_arp_note_is_already_running &&
-            (!connect || !is_arp_on || !is_step_enabled))
+        const int step_id = arp_sequencer->get_current_step();
+        const bool is_step_enabled = arp_sequencer->current_step_is_enabled();
+        started_step = step_id;
+        if (an_arp_note_is_already_running && (!connect || !is_arp_on || !is_step_enabled))
         {
             // once the arp is off only a held key keeps the note
             const bool force = !is_arp_on && note_down_store_size() == 0;
@@ -6932,21 +6915,12 @@ void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_bu
             an_arp_note_is_already_running = false;
         }
 
-        const bool is_a_new_arp_step_to_start = (is_arp_on && is_a_step && is_step_enabled);
-        if (is_a_new_arp_step_to_start)
+        if (is_arp_on && is_step_enabled)
         {
             current_running_arp_step = step_id;
-            start_internal(current_note, played_velocity, counted_samples + start_sample_, false);
+            start_internal(current_note, played_velocity, count_start_sample, false);
             an_arp_note_is_already_running = true;
         }
-
-        if (samples_to_next_arp_step_in_this_buffer > 0)
-        {
-            render_block(output_buffer_, is_a_step ? step_id : -1,
-                         arp_sequencer->get_current_absolute_step(), count_start_sample,
-                         samples_to_next_arp_step_in_this_buffer);
-        }
-        count_start_sample += samples_to_next_arp_step_in_this_buffer;
     }
 
     // FREE IT
