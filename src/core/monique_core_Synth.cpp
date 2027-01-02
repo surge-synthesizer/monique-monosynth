@@ -5754,18 +5754,10 @@ class ArpSequencer : public RuntimeListener
     {
         return step_at_sample_current_buffer != -1;
     }
+    inline bool current_step_is_enabled() const noexcept { return data->step[get_current_step()]; }
     inline bool last_found_step_is_enabled() const noexcept
     {
-        bool success = false;
-        if (found_last_process_a_step())
-        {
-            if (data->step[get_current_step()])
-            {
-                success = true;
-            }
-        }
-
-        return success;
+        return found_last_process_a_step() && current_step_is_enabled();
     }
     inline void reset() noexcept
     {
@@ -5839,7 +5831,7 @@ COLD MoniqueSynthesiserVoice::MoniqueSynthesiserVoice(MoniqueAudioProcessor *con
       is_soft_pedal_down(false), was_soft_pedal_down_on_note_start(false),
       is_sustain_pedal_down(false), stopped_and_sustain_pedal_was_down(false),
 
-      current_velocity(0), current_step(0), current_running_arp_step(0),
+      played_velocity(0), current_velocity(0), current_step(0), current_running_arp_step(0),
       an_arp_note_is_already_running(false), sample_position_for_restart_arp(-1)
 {
 #ifdef JUCE_DEBUG
@@ -5937,6 +5929,7 @@ void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float veloci
     stopped_and_sustain_pedal_was_down = false;
     was_soft_pedal_down_on_note_start = is_soft_pedal_down;
 
+    played_velocity = velocity_;
     current_velocity =
         (1.0f - synth_data->env_data->velosivity) * velocity_ + synth_data->env_data->velosivity;
 
@@ -5978,11 +5971,6 @@ void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float veloci
     }
 #endif
     // KEYTRACK OR NOTE PLAYBACK
-    const float arp_offset = ((step_automation_is_on ||
-                               (step_automation_is_on &&
-                                synth_data->arp_sequencer_data->is_sequencer && current_note != -1))
-                                  ? arp_sequencer->get_current_tune()
-                                  : 0);
     {
         // FIRST KEY DOWN
         const bool first_key_down_event = is_human_event_ && keys_down == 1;
@@ -6002,7 +5990,8 @@ void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float veloci
                     arp_sequencer->set_user_arp_start_point_in_samples(info->samples_since_start +
                                                                        sample_number_);
                     arp_sequencer->reset();
-                    an_arp_note_is_already_running = synth_data->arp_sequencer_data->step[0];
+                    an_arp_note_is_already_running = arp_sequencer->current_step_is_enabled();
+                    current_running_arp_step = arp_sequencer->get_current_step();
                     start_up = an_arp_note_is_already_running;
                     trigger_envelopes_ = start_up;
                 }
@@ -6481,6 +6470,9 @@ void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float veloci
     // WHEN TO TRIGGER THE PROCESSORS
     if (start_up)
     {
+        // after a restart of the arp, so its first note gets the first step
+        const float arp_offset = step_automation_is_on ? arp_sequencer->get_current_tune() : 0;
+
         // ROOTS
         if (trigger_envelopes_)
         {
@@ -6900,7 +6892,7 @@ void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_bu
         {
             if (step_id == 0)
             {
-                start_internal(current_note, current_velocity, counted_samples + start_sample_,
+                start_internal(current_note, played_velocity, counted_samples + start_sample_,
                                false);
                 an_arp_note_is_already_running = true;
                 sample_position_for_restart_arp = -1;
@@ -6935,7 +6927,7 @@ void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_bu
         if (is_a_new_arp_step_to_start)
         {
             current_running_arp_step = step_id;
-            start_internal(current_note, current_velocity, counted_samples + start_sample_, false);
+            start_internal(current_note, played_velocity, counted_samples + start_sample_, false);
             an_arp_note_is_already_running = true;
         }
 
