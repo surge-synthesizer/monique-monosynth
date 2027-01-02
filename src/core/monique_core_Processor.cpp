@@ -352,7 +352,6 @@ void MoniqueAudioProcessor::process(juce::AudioSampleBuffer &buffer_,
     const int num_samples = buffer_.getNumSamples();
     buffer_.clear();
 
-    const std::int64_t last_samples_since_start = current_pos_info.timeInSamples;
     const bool was_playing = current_pos_info.isPlaying;
 
     bool seems_to_record = false;
@@ -387,11 +386,12 @@ void MoniqueAudioProcessor::process(juce::AudioSampleBuffer &buffer_,
             }
 #endif
 
-            if (current_pos_info.isLooping)
+            info->host_beat = {};
+            if (!is_standalone())
             {
-                if (last_samples_since_start != 0) // DO NOT USE AT THE START
+                if (const auto position = getPlayHead()->getPosition())
                 {
-                    current_pos_info.timeInSamples = last_samples_since_start;
+                    info->host_beat = position->getPpqPosition();
                 }
             }
         }
@@ -679,20 +679,6 @@ void MoniqueAudioProcessor::process(juce::AudioSampleBuffer &buffer_,
     {
         current_pos_info.timeInSamples += buffer_.getNumSamples();
         standalone_features_pimpl->block_lock.exit();
-    }
-    else
-    {
-        if (current_pos_info.isLooping)
-        {
-            if (current_pos_info.isPlaying)
-            {
-                current_pos_info.timeInSamples += buffer_.getNumSamples();
-            }
-            else
-            {
-                current_pos_info.timeInSamples = 0;
-            }
-        }
     }
 }
 //==============================================================================

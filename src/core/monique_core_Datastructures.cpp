@@ -127,8 +127,34 @@ COLD void RuntimeNotifyer::set_block_size(int bs_) noexcept
 //==============================================================================
 //==============================================================================
 //==============================================================================
-COLD RuntimeInfo::RuntimeInfo() noexcept
-    : samples_since_start(0), relative_samples_since_start(0), bpm(120), steps_per_sample(0)
+void BeatClock::start_block(const juce::AudioPlayHead::CurrentPositionInfo &position_,
+                            juce::Optional<double> host_beat_, double beats_per_sample_) noexcept
+{
+    beats_per_sample = beats_per_sample_;
+    beat = next_beat;
+    if (position_.isPlaying)
+    {
+        if (host_beat_)
+        {
+            beat = *host_beat_;
+        }
+        // without the host's beat a loop keeps counting
+        else if (!was_playing || (!position_.isLooping && position_.timeInSamples != next_sample))
+        {
+            beat = position_.timeInSamples * beats_per_sample;
+        }
+    }
+    jump = beat - next_beat;
+    was_playing = position_.isPlaying;
+    next_sample = position_.timeInSamples;
+}
+void BeatClock::end_block(int num_samples_) noexcept
+{
+    next_beat = beat_at(num_samples_);
+    next_sample += num_samples_;
+}
+
+COLD RuntimeInfo::RuntimeInfo() noexcept : samples_since_start(0), bpm(120)
 {
     if (is_standalone())
     {

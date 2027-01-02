@@ -1166,7 +1166,7 @@ class LFO : public RuntimeListener
         std::int64_t sync_sample_pos = start_pos_in_buffer_;
         if (use_process_sample)
         {
-            sync_sample_pos += runtime_info->relative_samples_since_start;
+            sync_sample_pos += runtime_info->samples_since_start;
         }
 
         bool same_samples_per_block_for_buffer = true;
@@ -1283,10 +1283,10 @@ class LFO : public RuntimeListener
         else
         // PERFECT SYNC
         {
-            const float bars_per_sec = runtime_info->bpm / 4 / 60;
-            const float samples_per_bar = (1.0f / bars_per_sec) * sample_rate;
-            const float samples_per_cylce = samples_per_bar * speed_multi;
-            const float cycles_per_sample = (1.0 / samples_per_cylce);
+            const double cycles_per_beat = 0.25 / speed_multi;
+            const double cycles_per_sample = runtime_info->bpm / 60 / sample_rate * cycles_per_beat;
+            const double start_cycle =
+                use_process_sample ? runtime_info->clock.beat * cycles_per_beat : 0;
 
             // PROCESS
             {
@@ -1299,8 +1299,9 @@ class LFO : public RuntimeListener
                 {
                     float amp;
                     {
-                        angle = cycles_per_sample * sync_sample_pos;
-                        angle = angle - floor(angle);
+                        const double cycle =
+                            start_cycle + cycles_per_sample * (start_pos_in_buffer_ + sid);
+                        angle = cycle - std::floor(cycle);
 
                         // AMP
                         {
@@ -1333,8 +1334,6 @@ class LFO : public RuntimeListener
                     }
 
                     dest_[sid] = amp;
-
-                    ++sync_sample_pos;
                 }
                 last_out = dest_[num_samples_ - 1];
             }
@@ -5560,7 +5559,9 @@ class ArpSequencer : public RuntimeListener
     int shuffle_to_back_counter;
     bool found_a_step;
 
-    std::int64_t user_arp_start_point_in_samples;
+    bool runs_from_key;
+    double start_beat;
+    bool is_behind;
 
     juce::OwnedArray<Step> steps_on_hold;
 
@@ -5570,13 +5571,12 @@ class ArpSequencer : public RuntimeListener
     // RETURN NUM SAMPLES IF THERE IS NO STEP IN THE BUFFER
     inline int process_samples_to_next_step(int start_sample_, int num_samples_) noexcept
     {
-        const std::int64_t samples_since_start =
-            info->relative_samples_since_start - user_arp_start_point_in_samples;
         double samples_per_min = sample_rate * 60;
         double speed_multi = ArpSequencerData::speed_multi_to_value(data->speed_multi);
         double steps_per_min = info->bpm * 4 / 1.0 * speed_multi;
         double steps_per_sample = steps_per_min / samples_per_min;
         int samples_offset = 0;
+        double steps_offset = 0;
         const int fine = data->fine_offset.get_value();
         if (0 != fine)
         {
@@ -5616,8 +5616,12 @@ class ArpSequencer : public RuntimeListener
             }
             const float samples_per_step = 1.0f / steps_per_sample;
             samples_offset = floor(samples_per_step / multi);
+            steps_offset = 1.0 / multi;
         }
-        std::int64_t sync_sample_pos = samples_since_start + start_sample_ + samples_offset - 1;
+        // rounding errors in the host's beat must not cost a sample
+        const double start_step =
+            (info->clock.beat_at(start_sample_) - start_beat) * 4 * speed_multi + steps_offset +
+            steps_per_sample * 0.01;
         std::int64_t step = next_step_on_hold;
         step_at_sample_current_buffer = -1;
 
@@ -5632,13 +5636,10 @@ class ArpSequencer : public RuntimeListener
 
         for (int i = 0; i < num_samples_; ++i)
         {
-            if (++sync_sample_pos < 0)
-            {
-                continue;
-            }
-
             if (is_standalone() && is_extern_synced)
             {
+                const std::int64_t sync_sample_pos =
+                    info->samples_since_start + start_sample_ + i + samples_offset;
                 juce::OwnedArray<Step> &steps_in_block(
                     info->standalone_features_pimpl->steps_in_block);
                 if (steps_in_block.size())
@@ -5690,11 +5691,19 @@ class ArpSequencer : public RuntimeListener
             }
             else
             {
-                step = std::floor(steps_per_sample *
-                                  sync_sample_pos); //+1; // +1 for future processing
-                if (step < 0)
+                const double position = start_step + steps_per_sample * i;
+                if (position < 0)
                 {
-                    step = 0;
+                    continue;
+                }
+                step = std::int64_t(position);
+                if (is_behind && step < next_step_on_hold)
+                {
+                    step = next_step_on_hold;
+                }
+                else
+                {
+                    is_behind = false;
                 }
             }
 
@@ -5706,7 +5715,7 @@ class ArpSequencer : public RuntimeListener
             {
                 next_step_on_hold = step;
 
-                if (current_step % 2 == 0)
+                if (step % 2 != 0)
                 {
                     shuffle_to_back_counter = std::floor(
                         samples_per_step * ArpSequencerData::shuffle_to_value(data->shuffle));
@@ -5758,18 +5767,52 @@ class ArpSequencer : public RuntimeListener
     inline void reset() noexcept
     {
         current_step = 0;
-        next_step_on_hold = 0;
+        // so step one is found too
+        next_step_on_hold = -1;
         shuffle_to_back_counter = 0;
         steps_on_hold.clear(true);
-        step_at_sample_current_buffer = data->step[0] ? 0 : -1;
+        step_at_sample_current_buffer = -1;
+        is_behind = false;
+    }
+    // ARP mode, the key plays step one itself
+    void start_at(double beat_) noexcept
+    {
+        reset();
+        next_step_on_hold = 0;
+        runs_from_key = true;
+        start_beat = beat_;
+    }
+    // SEQ mode, step one is the song's first beat
+    void follow_song() noexcept
+    {
+        runs_from_key = false;
+        start_beat = 0;
+    }
+
+    void start_host_block() noexcept
+    {
+        const double steps_per_beat = 4 * ArpSequencerData::speed_multi_to_value(data->speed_multi);
+        const double jump = info->clock.jump * steps_per_beat;
+        if (std::abs(jump) < 0.5)
+        {
+            // a corrected position, not a new one
+            is_behind = is_behind || jump < 0;
+            return;
+        }
+        is_behind = false;
+        if (runs_from_key)
+        {
+            // carry on from the same step, but on the host's grid
+            double rest = jump - std::floor(jump);
+            if (rest > 0.999)
+            {
+                rest = 0;
+            }
+            start_beat += info->clock.jump - rest / steps_per_beat;
+        }
     }
 
     void sample_rate_or_block_changed() noexcept override {}
-
-    void set_user_arp_start_point_in_samples(std::int64_t user_arp_start_point_in_samples_) noexcept
-    {
-        user_arp_start_point_in_samples = user_arp_start_point_in_samples_;
-    }
 
   public:
     //==============================================================================
@@ -5777,12 +5820,12 @@ class ArpSequencer : public RuntimeListener
                       const ArpSequencerData *data_) noexcept
         : RuntimeListener(notifyer_),
 
-          info(info_), data(data_), current_step(0), next_step_on_hold(0),
+          info(info_), data(data_), current_step(0), next_step_on_hold(-1),
           step_at_sample_current_buffer(-1),
 
           shuffle_to_back_counter(0), found_a_step(false),
 
-          user_arp_start_point_in_samples(0)
+          runs_from_key(false), start_beat(0), is_behind(false)
     {
 #ifdef JUCE_DEBUG
         std::cout << "MONIQUE: init SEQUENCER" << std::endl;
@@ -5947,7 +5990,7 @@ void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float veloci
     {
         if (is_human_event_)
         {
-            arp_sequencer->set_user_arp_start_point_in_samples(0);
+            arp_sequencer->follow_song();
         }
     }
 #ifdef POLY
@@ -5983,9 +6026,7 @@ void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float veloci
                 else
 #endif
                 {
-                    arp_sequencer->set_user_arp_start_point_in_samples(info->samples_since_start +
-                                                                       sample_number_);
-                    arp_sequencer->reset();
+                    arp_sequencer->start_at(info->clock.beat_at(sample_number_));
                     an_arp_note_is_already_running = arp_sequencer->current_step_is_enabled();
                     current_running_arp_step = arp_sequencer->get_current_step();
                     start_up = an_arp_note_is_already_running;
@@ -5997,7 +6038,7 @@ void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float veloci
         {
             if (keys_down == 1 && is_human_event_)
             {
-                arp_sequencer->set_user_arp_start_point_in_samples(0);
+                arp_sequencer->follow_song();
             }
         }
 
@@ -6857,17 +6898,15 @@ void MoniqueSynthesiserVoice::start_host_block() noexcept
     }
 
     info->samples_since_start = audio_processor->get_current_pos_info().timeInSamples;
-    if (audio_processor->get_current_pos_info().isPlaying)
-    {
-        info->relative_samples_since_start = info->samples_since_start;
-    }
+    const bool follows_host = !is_standalone() && synth_data->sync;
+    info->clock.start_block(audio_processor->get_current_pos_info(),
+                            follows_host ? info->host_beat : juce::Optional<double>{},
+                            info->bpm / 60 / getSampleRate());
+    arp_sequencer->start_host_block();
 }
 void MoniqueSynthesiserVoice::end_host_block(int num_samples_) noexcept
 {
-    if (!audio_processor->get_current_pos_info().isPlaying)
-    {
-        info->relative_samples_since_start += num_samples_;
-    }
+    info->clock.end_block(num_samples_);
 }
 void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_buffer_,
                                               int start_sample_, int num_samples_)

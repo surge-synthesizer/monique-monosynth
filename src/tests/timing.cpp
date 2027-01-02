@@ -279,7 +279,7 @@ TEST_CASE("Notes start and end on their own sample", "[timing]")
 TEST_CASE("Steps start on their own sample", "[timing]")
 {
     const bool as_sequencer = GENERATE(true, false);
-    const bool playing = true;
+    const bool playing = GENERATE(true, false);
     // the sequencer waits for its next step, the arp starts with the key
     const int key = 1000;
     const int first = as_sequencer ? 0 : key;
@@ -320,6 +320,15 @@ TEST_CASE("A note on a step's sample plays that step", "[timing]")
     host.note_on(step_length);
     host.render(2 * step_length);
     REQUIRE(first_sound(host.out) == step_length);
+}
+
+TEST_CASE("A new plugin plays the sequencer's first step", "[timing]")
+{
+    Host host(512);
+    host.use_arp(true);
+    host.note_on(0);
+    host.render(step_length);
+    REQUIRE(peak(host.out, 0, step_length - 1000) > 1e-2f);
 }
 
 TEST_CASE("Every arp step uses the played velocity", "[timing]")
@@ -383,6 +392,75 @@ TEST_CASE("The first arp note uses the first step", "[timing]")
     }
 }
 
+TEST_CASE("Steps follow a tempo change", "[timing]")
+{
+    const bool playing = GENERATE(true, false);
+    Host host(16);
+    host.playing = playing;
+    SECTION("in the sequencer")
+    {
+        host.use_arp(true);
+        host.note_on(0);
+        host.render(24000);
+        host.bpm = 90;
+        host.render(20000);
+        require_steps(
+            host, {{0, 0}, {1, 6000}, {2, 12000}, {3, 18000}, {4, 24000}, {5, 32000}, {6, 40000}});
+    }
+    SECTION("in the arp, counted from the key")
+    {
+        host.use_arp(false);
+        host.note_on(1600);
+        host.render(24000);
+        host.bpm = 90;
+        host.render(12000);
+        // a 15th of a beat of the next step is left at the change
+        require_steps(host, {{0, 0}, {1, 7600}, {2, 13600}, {3, 19600}, {4, 26133}, {5, 34133}});
+    }
+}
+
+TEST_CASE("Steps follow a loop that doesn't fit the pattern", "[timing]")
+{
+    Host host(16);
+    host.looping = true;
+    host.loop_end = 1.125;
+    SECTION("the sequencer starts over")
+    {
+        host.use_arp(true);
+        host.note_on(0);
+        host.render(36000);
+        require_steps(
+            host, {{0, 0}, {1, 6000}, {2, 12000}, {3, 18000}, {4, 24000}, {0, 27000}, {1, 33000}});
+    }
+    SECTION("the arp carries on, on the loop's beat")
+    {
+        host.use_arp(false);
+        host.note_on(0);
+        host.render(36000);
+        require_steps(
+            host, {{0, 0}, {1, 6000}, {2, 12000}, {3, 18000}, {4, 24000}, {5, 27000}, {6, 33000}});
+    }
+}
+
+TEST_CASE("A small error in the host's beat doesn't repeat a step", "[timing]")
+{
+    Host host(10);
+    host.use_arp(true);
+    host.note_on(0);
+    for (int i = 0; i < 2500; ++i)
+    {
+        // 24 samples
+        host.beat_error = i % 2 ? 1e-3 : 0;
+        host.render(10);
+    }
+    const auto steps = started_steps(host);
+    REQUIRE(steps.size() == 5);
+    for (int i = 0; i < 5; ++i)
+    {
+        REQUIRE(steps[i].step == i);
+    }
+}
+
 TEST_CASE("The free running clock ignores how blocks are split", "[timing]")
 {
     Host host(512);
@@ -394,4 +472,64 @@ TEST_CASE("The free running clock ignores how blocks are split", "[timing]")
     }
     host.render(30000);
     require_steps(host, {{0, 0}, {1, 6000}, {2, 12000}, {3, 18000}, {4, 24000}});
+}
+
+TEST_CASE("LFOs follow the host's beat", "[timing]")
+{
+    Host host(480);
+    auto &lfo = *host.data.mfo_datas[0];
+    // one cycle a bar
+    lfo.speed = 6;
+    lfo.wave = 0;
+    lfo.phase_shift = 0;
+    host.settle();
+    host.note_on(0);
+    SECTION("through a tempo change")
+    {
+        host.render(96000);
+        host.bpm = 90;
+        host.render(96000);
+    }
+    SECTION("through a loop")
+    {
+        host.looping = true;
+        host.loop_end = 2.5;
+        host.render(192000);
+    }
+    SECTION("hours into the song")
+    {
+        host.beat = 20000;
+        host.sample = std::llround(host.beat / host.beats_per_sample());
+        host.render(96000);
+    }
+    for (const auto &block : host.shown)
+    {
+        INFO("beat " << block.last_beat);
+        const double expected =
+            0.5 + 0.5 * std::sin(block.last_beat / 4 * juce::MathConstants<double>::twoPi);
+        REQUIRE(block.mfo == Approx(expected).margin(2e-3));
+    }
+}
+
+TEST_CASE("LFOs keep running while the host is stopped", "[timing]")
+{
+    Host host(480);
+    host.playing = false;
+    auto &lfo = *host.data.mfo_datas[0];
+    lfo.speed = 6;
+    lfo.wave = 0;
+    lfo.phase_shift = 0;
+    host.settle();
+    host.note_on(100);
+    host.note_off(300);
+    host.render(72000);
+    host.bpm = 60;
+    host.render(96000);
+    float last = 0.5f;
+    for (const auto &block : host.shown)
+    {
+        // a cycle a bar moves at most this far in a block
+        REQUIRE(std::abs(block.mfo - last) < 0.02f);
+        last = block.mfo;
+    }
 }
