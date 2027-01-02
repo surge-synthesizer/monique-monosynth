@@ -1629,10 +1629,10 @@ class MasterOSC : public RuntimeListener
     }
 
     //==============================================================================
-    inline void update(float root_note_, int sample_pos_) noexcept
+    inline void update(float root_note_) noexcept
     {
         root_note_ += synth_data->octave_offset * 12;
-        const float glide = synth_data->glide_smoother.get_smoothed_value_buffer()[sample_pos_];
+        const float glide = synth_data->glide_smoother.get_smoothed_value_buffer()[0];
         if (glide != 0 && (root_note != root_note_ || freq_glide_samples_left > 0))
         {
             root_note_ = juce::jmax(1.0f, juce::jmin(127.0f, root_note_));
@@ -1928,10 +1928,10 @@ class SecondOSC : public RuntimeListener
     }
 
     //==============================================================================
-    inline void update(float root_note_, int sample_pos_) noexcept
+    inline void update(float root_note_) noexcept
     {
         root_note_ += synth_data->octave_offset * 12;
-        const float glide = synth_data->glide_smoother.get_smoothed_value_buffer()[sample_pos_];
+        const float glide = synth_data->glide_smoother.get_smoothed_value_buffer()[0];
         if (glide != 0 && (root_note != root_note_ || freq_glide_samples_left > 0))
         {
             root_note_ = juce::jmax(1.0f, juce::jmin(127.0f, root_note_));
@@ -5919,7 +5919,7 @@ COLD MoniqueSynthesiserVoice::~MoniqueSynthesiserVoice() noexcept
 void MoniqueSynthesiserVoice::startNote(int midi_note_number_, float velocity_,
                                         juce::SynthesiserSound * /*sound*/, int pitch_)
 {
-    start_internal(midi_note_number_, velocity_, 0, true);
+    start_internal(midi_note_number_, velocity_, event_sample, true);
 }
 void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float velocity_,
                                              int sample_number_, bool is_human_event_,
@@ -6482,9 +6482,9 @@ void MoniqueSynthesiserVoice::start_internal(int midi_note_number_, float veloci
 
         // NOTES
         {
-            master_osc->update(current_note + arp_offset + pitch_offset, sample_number_);
-            second_osc->update(current_note + arp_offset + pitch_offset, sample_number_);
-            third_osc->update(current_note + arp_offset + pitch_offset, sample_number_);
+            master_osc->update(current_note + arp_offset + pitch_offset);
+            second_osc->update(current_note + arp_offset + pitch_offset);
+            third_osc->update(current_note + arp_offset + pitch_offset);
         }
 
         // CUTOFF
@@ -6826,8 +6826,7 @@ void MoniqueSynthesiserVoice::release_if_inactive() noexcept
 }
 
 //==============================================================================
-void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_buffer_,
-                                              int start_sample_, int num_samples_)
+void MoniqueSynthesiserVoice::start_host_block() noexcept
 {
     // GET POSITION INFOS
     if (is_standalone())
@@ -6866,7 +6865,17 @@ void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_bu
     {
         info->relative_samples_since_start = info->samples_since_start;
     }
-
+}
+void MoniqueSynthesiserVoice::end_host_block(int num_samples_) noexcept
+{
+    if (!audio_processor->get_current_pos_info().isPlaying)
+    {
+        info->relative_samples_since_start += num_samples_;
+    }
+}
+void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_buffer_,
+                                              int start_sample_, int num_samples_)
+{
     int count_start_sample = start_sample_;
     int counted_samples = num_samples_;
     bool is_a_step = false;
@@ -6944,11 +6953,6 @@ void MoniqueSynthesiserVoice::renderNextBlock(juce::AudioSampleBuffer &output_bu
     release_if_inactive();
 
     update_display();
-
-    if (!audio_processor->get_current_pos_info().isPlaying)
-    {
-        info->relative_samples_since_start += num_samples_;
-    }
 }
 
 inline void SmoothManager::smooth_and_morph(bool force_by_load_, bool is_automated_morph_,
@@ -7781,9 +7785,9 @@ void MoniqueSynthesiserVoice::pitchWheelMoved(int pitch_)
         is_arp_on = false;
     }
     float arp_offset = is_arp_on ? arp_sequencer->get_current_tune() : 0;
-    master_osc->update(current_note + arp_offset + pitch_offset, 0);
-    second_osc->update(current_note + arp_offset + pitch_offset, 0);
-    third_osc->update(current_note + arp_offset + pitch_offset, 0);
+    master_osc->update(current_note + arp_offset + pitch_offset);
+    second_osc->update(current_note + arp_offset + pitch_offset);
+    third_osc->update(current_note + arp_offset + pitch_offset);
 }
 
 //==============================================================================
@@ -8325,12 +8329,6 @@ void MoniqueSynthesizer::process_next_block(juce::AudioBuffer<float> &outputAudi
                                             const juce::MidiBuffer &inputMidi, int startSample,
                                             int numSamples)
 {
-    juce::MidiBuffer::Iterator midiIterator(inputMidi);
-    midiIterator.setNextSamplePosition(startSample);
-
-    int midiEventPos;
-    juce::MidiMessage m;
-
     const juce::ScopedLock sl(lock);
 
     if (note_reset_requested.exchange(false))
@@ -8412,50 +8410,35 @@ void MoniqueSynthesizer::process_next_block(juce::AudioBuffer<float> &outputAudi
         //}
     }
 
-    while (numSamples > 0)
+    voice->start_host_block();
+
+    int rendered = startSample;
+    const int end = startSample + numSamples;
+    for (const auto event : inputMidi)
     {
-        if (!midiIterator.getNextEvent(m, midiEventPos))
+        const juce::MidiMessage message = event.getMessage();
+        const int position = juce::jlimit(rendered, end, event.samplePosition);
+        // a busy controller would cost a render per sample, notes have to be exact
+        const int shortest = message.isNoteOnOrOff() ? 1 : 32;
+        if (position - rendered >= shortest)
         {
-            renderVoices(outputAudio, startSample, numSamples);
-            return;
+            renderVoices(outputAudio, rendered, position - rendered);
+            rendered = position;
         }
-
-        const int samplesToNextMidiMessage = midiEventPos - startSample;
-
-        if (samplesToNextMidiMessage >= numSamples)
-        {
-            renderVoices(outputAudio, startSample, numSamples);
-            handle_midi_event(m, midiEventPos);
-            break;
-        }
-
-        // FIXME - what was the intent here?
-        {
-            static std::atomic<bool> fix_oss_port_issue{false};
-            jassert(fix_oss_port_issue);
-            fix_oss_port_issue = true;
-        }
-        // if (samplesToNextMidiMessage < minimumSubBlockSize)
-        {
-            handle_midi_event(m, midiEventPos);
-            continue;
-        }
-
-        renderVoices(outputAudio, startSample, samplesToNextMidiMessage);
-        handle_midi_event(m, midiEventPos);
-        startSample += samplesToNextMidiMessage;
-        numSamples -= samplesToNextMidiMessage;
+        handle_midi_event(message, rendered);
+    }
+    if (rendered < end)
+    {
+        renderVoices(outputAudio, rendered, end - rendered);
     }
 
-    while (midiIterator.getNextEvent(m, midiEventPos))
-    {
-        handle_midi_event(m, midiEventPos);
-    }
+    voice->end_host_block(numSamples);
 }
 
-void MoniqueSynthesizer::handle_midi_event(const juce::MidiMessage &m, int pos_in_buffer_)
+void MoniqueSynthesizer::handle_midi_event(const juce::MidiMessage &m, int pos_in_block_)
 {
     const int channel = m.getChannel();
+    voice->event_sample = pos_in_block_;
 
     if (m.isNoteOn())
     {
@@ -8495,7 +8478,7 @@ void MoniqueSynthesizer::handle_midi_event(const juce::MidiMessage &m, int pos_i
     }
     else if (m.isNoteOff())
     {
-        voice->stop_controlled(m, pos_in_buffer_);
+        voice->stop_controlled(m, pos_in_block_);
     }
     else if (m.isAllNotesOff() || m.isAllSoundOff())
     {
