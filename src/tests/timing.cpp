@@ -276,6 +276,52 @@ TEST_CASE("Notes start and end on their own sample", "[timing]")
     }
 }
 
+TEST_CASE("Steps start on their own sample", "[timing]")
+{
+    const bool as_sequencer = GENERATE(true, false);
+    const bool playing = true;
+    // the sequencer waits for its next step, the arp starts with the key
+    const int key = 1000;
+    const int first = as_sequencer ? 0 : key;
+    // retuning one step changes the sound from where it starts
+    const auto play = [&](int block_size, int retuned) {
+        Host host(block_size);
+        host.playing = playing;
+        host.use_arp(as_sequencer);
+        if (retuned != -1)
+        {
+            host.arp.tune[retuned] = 12;
+        }
+        host.settle();
+        host.note_on(key);
+        host.render(3 * step_length + 2 * key);
+        return host.out;
+    };
+    for (const int block_size : {64, 2048})
+    {
+        const auto untouched = play(block_size, -1);
+        for (const int step : {2, 3})
+        {
+            INFO("sequencer " << as_sequencer << " playing " << playing << " block size "
+                              << block_size << " step " << step);
+            const int late =
+                first_difference(play(block_size, step), untouched) - (first + step * step_length);
+            REQUIRE(late >= 0);
+            REQUIRE(late < 60);
+        }
+    }
+}
+
+TEST_CASE("A note on a step's sample plays that step", "[timing]")
+{
+    Host host(512);
+    host.use_arp(true);
+    host.settle();
+    host.note_on(step_length);
+    host.render(2 * step_length);
+    REQUIRE(first_sound(host.out) == step_length);
+}
+
 TEST_CASE("Every arp step uses the played velocity", "[timing]")
 {
     const bool as_sequencer = GENERATE(true, false);
@@ -298,4 +344,54 @@ TEST_CASE("Every arp step uses the played velocity", "[timing]")
         // the output is a little saturated
         REQUIRE(peak(soft, from, to) / peak(loud, from, to) == Approx(0.55).margin(0.05));
     }
+}
+
+TEST_CASE("The first arp note uses the first step", "[timing]")
+{
+    constexpr int second_key = 4 * step_length;
+    const auto play = [](const std::function<void(ArpSequencerData &)> &change) {
+        Host host(512);
+        host.use_arp(false);
+        host.arp.step_offset = 5;
+        change(host.arp);
+        host.settle();
+        host.note_on(0);
+        host.note_off(2 * step_length + 1000);
+        host.note_on(second_key);
+        host.render(second_key + 4000);
+        return host.out;
+    };
+    const auto untouched = play([](ArpSequencerData &) {});
+
+    SECTION("for its tuning")
+    {
+        // only heard if the second key takes the tuning that was left over
+        for (const int left_over : {8, 9})
+        {
+            const auto out = play([&](ArpSequencerData &arp) { arp.tune[left_over] = 12; });
+            REQUIRE(first_difference(out, untouched) == (int)out.size());
+        }
+        const auto out = play([](ArpSequencerData &arp) { arp.tune[5] = 12; });
+        REQUIRE(first_difference(out, untouched) < 200);
+    }
+    SECTION("for whether it is on")
+    {
+        const auto other = play([](ArpSequencerData &arp) { arp.step[0] = false; });
+        REQUIRE(first_difference(other, untouched) == (int)other.size());
+        const auto off = play([](ArpSequencerData &arp) { arp.step[5] = false; });
+        REQUIRE(peak(off, 0, step_length - 100) == 0);
+    }
+}
+
+TEST_CASE("The free running clock ignores how blocks are split", "[timing]")
+{
+    Host host(512);
+    host.playing = false;
+    host.use_arp(true);
+    for (int at = 0; at < 30000; at += 100)
+    {
+        host.pending.addEvent(juce::MidiMessage::controllerEvent(1, 1, at / 100 % 128), at);
+    }
+    host.render(30000);
+    require_steps(host, {{0, 0}, {1, 6000}, {2, 12000}, {3, 18000}, {4, 24000}});
 }
