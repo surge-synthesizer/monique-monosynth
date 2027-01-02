@@ -276,12 +276,30 @@ class Step
     }
     inline ~Step() noexcept {}
 };
+// where audio is in the song, in quarter notes, see doc/timing.md
+struct BeatClock
+{
+    double beat = 0; // at the start of the host's block
+    double beats_per_sample = 0;
+    double jump = 0; // from where the last block was heading
+
+    double beat_at(int sample_) const noexcept { return beat + sample_ * beats_per_sample; }
+    void start_block(const juce::AudioPlayHead::CurrentPositionInfo &position_,
+                     juce::Optional<double> host_beat_, double beats_per_sample_) noexcept;
+    void end_block(int num_samples_) noexcept;
+
+  private:
+    double next_beat = 0;
+    std::int64_t next_sample = 0;
+    bool was_playing = false;
+};
+
 struct RuntimeInfo
 {
     std::int64_t samples_since_start;
-    std::int64_t relative_samples_since_start;
     SharedValue<double> bpm;
-    double steps_per_sample;
+    BeatClock clock;
+    juce::Optional<double> host_beat;
 
     struct standalone_features
     {
