@@ -109,6 +109,7 @@ class MoniqueSynthesiserVoice : public juce::SynthesiserVoice
     //==============================================================================
     friend MoniqueSynthesizer;
     int current_note;
+    int event_sample = 0;
     float pitch_offset;
     bool is_sostenuto_pedal_down;
     bool stopped_and_sostenuto_pedal_was_down;
@@ -157,6 +158,9 @@ class MoniqueSynthesiserVoice : public juce::SynthesiserVoice
 
   public:
   private:
+    // around the whole host block, renderNextBlock only sees a part of it
+    void start_host_block() noexcept;
+    void end_host_block(int num_samples_) noexcept;
     void renderNextBlock(juce::AudioSampleBuffer &, int startSample, int numSamples) override;
     void render_block(juce::AudioSampleBuffer &, int step_number_, int absolute_step_number_,
                       int startSample, int numSamples) noexcept;
@@ -291,7 +295,7 @@ class MoniqueSynthesizer : public juce::Synthesiser
   private:
     void process_next_block(juce::AudioBuffer<float> &outputAudio,
                             const juce::MidiBuffer &inputMidi, int startSample, int numSamples);
-    void handle_midi_event(const juce::MidiMessage &m, int pos_in_buffer_);
+    void handle_midi_event(const juce::MidiMessage &m, int pos_in_block_);
 
   public:
     COLD juce::SynthesiserVoice *addVoice(juce::SynthesiserVoice *newVoice) noexcept;

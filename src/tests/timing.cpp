@@ -254,6 +254,28 @@ void require_steps(const Host &host, const std::vector<Started> &expected)
 }
 } // namespace
 
+TEST_CASE("Notes start and end on their own sample", "[timing]")
+{
+    constexpr int at = 5000;
+    constexpr int twenty_ms = 960;
+    const auto play = [](int block_size) {
+        Host host(block_size);
+        host.note_on(at);
+        host.note_off(at + twenty_ms);
+        host.render(24000);
+        return host.out;
+    };
+    const auto reference = play(64);
+    REQUIRE(energy(reference) > 1);
+    for (const int block_size : {64, 512, 2048})
+    {
+        INFO("block size " << block_size);
+        const auto out = play(block_size);
+        REQUIRE(first_sound(out) == at);
+        REQUIRE(energy(out) == Approx(energy(reference)).epsilon(0.01));
+    }
+}
+
 TEST_CASE("Every arp step uses the played velocity", "[timing]")
 {
     const bool as_sequencer = GENERATE(true, false);
